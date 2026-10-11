@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Grams</string>
+    <string name="channel_sync">Sync progress</string>
+    <string name="channel_sync_desc">Shows uploads and downloads while they run.</string>
+    <string name="channel_watcher">Instant upload</string>
+    <string name="channel_watcher_desc">Keeps Grams watching your gallery so new photos upload immediately.</string>
+</resources>
