@@ -10,15 +10,21 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class Converters {
+    @TypeConverter
+    fun partsToString(parts: List<CloudPart>): String = PartsCodec.encode(parts)
+
+    @TypeConverter
+    fun stringToParts(value: String): List<CloudPart> = PartsCodec.decode(value)
+}
+
+/** Kept out of [Converters] so Room's annotation processor never has to resolve serializer types. */
+internal object PartsCodec {
     private val json = Json { ignoreUnknownKeys = true }
-    private val partsSerializer = ListSerializer(CloudPart.serializer())
 
-    @TypeConverter
-    fun partsToString(parts: List<CloudPart>): String = json.encodeToString(partsSerializer, parts)
+    fun encode(parts: List<CloudPart>): String = json.encodeToString(ListSerializer(CloudPart.serializer()), parts)
 
-    @TypeConverter
-    fun stringToParts(value: String): List<CloudPart> =
-        if (value.isBlank()) emptyList() else json.decodeFromString(partsSerializer, value)
+    fun decode(value: String): List<CloudPart> =
+        if (value.isBlank()) emptyList() else json.decodeFromString(ListSerializer(CloudPart.serializer()), value)
 }
 
 @Database(
