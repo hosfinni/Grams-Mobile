@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.provider.MediaStore
 import android.util.Size
 import app.grams.telegram.UploadSource
@@ -139,7 +138,7 @@ class MediaWriter(private val context: Context) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$FOLDER/")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
             if (takenAt > 0) put(MediaStore.MediaColumns.DATE_TAKEN, takenAt)
         }
@@ -164,7 +163,7 @@ class MediaWriter(private val context: Context) {
     }
 
     companion object {
-        const val FOLDER = "Grams"
-        val RELATIVE_PATH = "${Environment.DIRECTORY_PICTURES}/$FOLDER/"
+        /** Environment.DIRECTORY_PICTURES is always "Pictures"; a constant keeps this testable. */
+        const val RELATIVE_PATH = "Pictures/Grams/"
     }
 }

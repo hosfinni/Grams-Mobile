@@ -412,6 +412,15 @@ private fun GroupStep(state: SetupState, vm: SetupViewModel) {
             }
         }
 
+        if (state.detected.isEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Setting up another phone? The bot is already in your group: just send any message there and it will show up here.",
+                style = Grams.type.small,
+                color = c.muted,
+            )
+        }
+
         AnimatedVisibility(visible = state.check != null) {
             state.check?.let { GroupChecklist(it) }
         }
