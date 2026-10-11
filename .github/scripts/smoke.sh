@@ -59,7 +59,7 @@ launch --ez demo true --ei tab 0 --es theme LIGHT
 shot 03-library-light 8
 adb shell input tap 150 1150
 shot 04-viewer 4
-adb shell input tap 1000 140
+adb shell input tap 1000 207
 shot 05-viewer-info 2
 adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_BACK

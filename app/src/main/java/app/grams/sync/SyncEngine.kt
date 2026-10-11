@@ -276,7 +276,11 @@ class SyncEngine(
     /** Forgets items that left the gallery and queue entries that no longer match the filter. */
     private suspend fun reconcile(filter: ScanFilter) {
         val present = scanner.allIds()
-        val gone = db.local().allIds().filter { it !in present }
+        val known = db.local().allIds()
+        // An empty answer while we know about many files is far more likely a MediaStore hiccup
+        // (or revoked access) than the user wiping their gallery; don't forget everything over it.
+        if (present.isEmpty() && known.size > 10) return
+        val gone = known.filter { it !in present }
         if (gone.isNotEmpty()) {
             val rows = gone.chunked(500).flatMap { db.local().getByIds(it) }
                 .filter { it.state != LocalState.DOWNLOADING }

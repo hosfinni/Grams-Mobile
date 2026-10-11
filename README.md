@@ -9,6 +9,10 @@ it, or automatically.
 
 The interface is monochrome and HeroUI-inspired, with halftone dot screens rendered live on the GPU.
 
+![Grams: welcome, library (light and dark), sync and settings](docs/screenshots.jpg)
+
+<sub>Screenshots from the CI emulator run, using the debug build's demo data (the abstract "photos" are generated test images).</sub>
+
 ---
 
 ## Features
@@ -106,6 +110,9 @@ Requirements: JDK 17 and the Android SDK (compile SDK 36). Then run:
 ./gradlew testDebugUnitTest      # unit tests (index merge, Telegram client)
 ./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
 ```
+
+CI also boots a Pixel emulator, walks through every screen using the debug build's demo mode
+(`.github/scripts/smoke.sh`), fails the run if the app crashes, and prints compact screenshots into the log.
 
 Both build types are signed with the development key in `app/grams-dev.keystore`, so every CI build installs
 over the previous one. Before you distribute the app to anyone else, replace it with your own key

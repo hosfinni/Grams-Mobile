@@ -29,7 +29,13 @@ object Demo {
         c.engine.offline = true
         c.secrets.saveToken("123456789:DEMO_TOKEN_FOR_SCREENSHOTS_ONLY_0000000")
         c.settings.ensureDeviceIdentity()
-        val rows = runCatching { c.scanner.changedSince(0) }.getOrDefault(emptyList()).sortedByDescending { it.id }
+        var rows = emptyList<app.grams.media.MediaRow>()
+        repeat(8) {
+            if (rows.isEmpty()) {
+                rows = runCatching { c.scanner.changedSince(0) }.getOrDefault(emptyList()).sortedByDescending { it.id }
+                if (rows.isEmpty()) kotlinx.coroutines.delay(750)
+            }
+        }
         withContext(Dispatchers.IO) { c.db.clearAllTables() }
 
         val now = System.currentTimeMillis()
