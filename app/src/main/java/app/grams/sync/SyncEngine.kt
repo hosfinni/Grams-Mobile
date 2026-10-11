@@ -114,7 +114,7 @@ class SyncEngine(
                 rerun.set(false)
                 outcome = withContext(Dispatchers.IO) { guardedPass(trigger) }
                 passes++
-            } while (rerun.get() && outcome == SyncOutcome.Done && passes < 25)
+            } while (rerun.get() && (outcome == SyncOutcome.Done || outcome is SyncOutcome.Later) && passes < 25)
             return outcome
         } finally {
             settle(outcome)
@@ -170,8 +170,9 @@ class SyncEngine(
             is SyncOutcome.Waiting -> SyncPhase.WAITING to outcome.reason
             is SyncOutcome.Retry -> SyncPhase.WAITING to "Will retry · ${outcome.reason}"
             is SyncOutcome.Broken -> SyncPhase.ERROR to outcome.reason
+            is SyncOutcome.Later -> SyncPhase.IDLE to null
         }
-        if (outcome == SyncOutcome.Done) settings.set(Keys.LAST_SYNC_AT, System.currentTimeMillis())
+        if (outcome == SyncOutcome.Done || outcome is SyncOutcome.Later) settings.set(Keys.LAST_SYNC_AT, System.currentTimeMillis())
         _state.update {
             it.copy(
                 phase = phase,
@@ -209,7 +210,14 @@ class SyncEngine(
         val block = conditions.blockReason(s)
         if (s.uploadEnabled && block == null) uploadQueue()
 
-        if (index.dirty) publishIndex(verify = true)
+        // Bursts of instant uploads share one index write instead of one write per photo,
+        // which keeps us well under Telegram's per-group message rate.
+        var deferredPublish = false
+        if (index.isDirty()) {
+            val instant = trigger == SyncTrigger.INSTANT || trigger == SyncTrigger.MEDIA_CHANGE
+            val recent = System.currentTimeMillis() - settings.snapshot().lastIndexPublish < PUBLISH_DEBOUNCE_MS
+            if (instant && recent) deferredPublish = true else publishIndex(verify = true)
+        }
 
         downloadQueue()
 
@@ -220,6 +228,7 @@ class SyncEngine(
         return when {
             block != null && (waitingUploads > 0 || waitingDownloads > 0) -> SyncOutcome.Waiting(block)
             waitingUploads > 0 && s.videosWifiOnly && !conditions.isUnmetered() -> SyncOutcome.Waiting("Videos wait for Wi-Fi")
+            deferredPublish -> SyncOutcome.Later(PUBLISH_DEBOUNCE_MS / 1000)
             else -> SyncOutcome.Done
         }
     }
@@ -734,8 +743,9 @@ class SyncEngine(
         const val LOCAL_SERVER_PART_BYTES = 1900L * 1024 * 1024
         private const val MAX_ATTEMPTS = 5
         private const val FAILED_RETRY_MS = 15 * 60 * 1000L
-        private const val PUBLISH_EVERY_ITEMS = 20
-        private const val PUBLISH_EVERY_MS = 45_000L
+        private const val PUBLISH_EVERY_ITEMS = 100
+        private const val PUBLISH_EVERY_MS = 3 * 60_000L
+        private const val PUBLISH_DEBOUNCE_MS = 40_000L
         private const val PULL_INTERVAL_MS = 10 * 60 * 1000L
         private const val FULL_SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000L
 

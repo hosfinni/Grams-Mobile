@@ -56,6 +56,9 @@ data class AppSettings(
     val manifestRev: Long = 0,
     val lastManifestPull: Long = 0,
     val lastSyncAt: Long = 0,
+    /** Local catalogue has entries the pinned index doesn't have yet. Persisted so it survives restarts. */
+    val indexDirty: Boolean = false,
+    val lastIndexPublish: Long = 0,
 ) {
     val isConfigured: Boolean get() = onboarded && chatId != null && botId != null
     val endpointIsOfficial: Boolean
@@ -103,6 +106,8 @@ object Keys {
     val MANIFEST_REV = longPreferencesKey("manifest_rev")
     val LAST_MANIFEST_PULL = longPreferencesKey("last_manifest_pull")
     val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
+    val INDEX_DIRTY = booleanPreferencesKey("index_dirty")
+    val LAST_INDEX_PUBLISH = longPreferencesKey("last_index_publish")
 }
 
 class SettingsStore(private val context: Context) {
@@ -185,6 +190,8 @@ class SettingsStore(private val context: Context) {
             manifestRev = this[Keys.MANIFEST_REV] ?: 0L,
             lastManifestPull = this[Keys.LAST_MANIFEST_PULL] ?: 0L,
             lastSyncAt = this[Keys.LAST_SYNC_AT] ?: 0L,
+            indexDirty = this[Keys.INDEX_DIRTY] ?: false,
+            lastIndexPublish = this[Keys.LAST_INDEX_PUBLISH] ?: 0L,
         )
     }
 }

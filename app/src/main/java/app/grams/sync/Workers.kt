@@ -50,7 +50,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         return when (outcome) {
             is SyncOutcome.Retry -> if (runAttemptCount < 6) Result.retry() else Result.success()
-            is SyncOutcome.Waiting -> {
+            is SyncOutcome.Waiting, is SyncOutcome.Later -> {
                 c.scheduler.afterRun(outcome, c.settings.snapshot())
                 Result.success()
             }

@@ -57,6 +57,7 @@ class SyncScheduler(private val context: Context) {
         when (outcome) {
             is SyncOutcome.Waiting -> scheduleResume(s, delaySeconds = 0, waitForUnmetered = s.wifiOnly || "Wi-Fi" in outcome.reason)
             is SyncOutcome.Retry -> scheduleResume(s, delaySeconds = (outcome.afterSeconds ?: 60L).coerceIn(5, 3600), waitForUnmetered = s.wifiOnly)
+            is SyncOutcome.Later -> scheduleResume(s, delaySeconds = outcome.afterSeconds.coerceIn(5, 3600), waitForUnmetered = false)
             else -> Unit
         }
     }

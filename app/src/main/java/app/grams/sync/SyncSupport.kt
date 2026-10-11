@@ -61,6 +61,8 @@ sealed interface SyncOutcome {
     data class Retry(val reason: String, val afterSeconds: Long? = null) : SyncOutcome
     /** Setup is broken (token revoked, bot removed from group). Needs the user. */
     data class Broken(val reason: String) : SyncOutcome
+    /** Finished, but something was deliberately postponed (e.g. batching index writes). */
+    data class Later(val afterSeconds: Long) : SyncOutcome
 }
 
 class DeviceConditions(private val context: Context) {

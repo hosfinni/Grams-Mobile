@@ -98,7 +98,9 @@ private const val FIELD_SHADER = """
         float3 n = float3(q, sqrt(1.0 - d2));
         float shade = clamp(dot(n, normalize(light)), 0.0, 1.0);
         float rim = smoothstep(0.86, 1.0, sqrt(d2)) * 0.45;
-        return max(fill * (0.35 + 0.65 * shade), rim);
+        // A faint ghost of the whole sphere so the empty part still reads as a shape.
+        float ghost = 0.05 + 0.06 * (1.0 - shade);
+        return max(max(fill * (0.35 + 0.65 * shade), rim), ghost);
     }
 
     half4 main(float2 p) {

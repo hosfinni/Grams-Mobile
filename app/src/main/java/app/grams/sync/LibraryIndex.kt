@@ -37,21 +37,26 @@ class LibraryIndex(
 ) {
     private val mutex = Mutex()
 
-    @Volatile
-    var dirty: Boolean = false
-        private set
-
     private var cached: Manifest? = null
     private var cachedUniqueId: String? = null
 
-    fun markDirty() {
-        dirty = true
+    /** Records that the local catalogue changed and the pinned index must be rewritten. */
+    suspend fun markDirty() {
+        settings.set(Keys.INDEX_DIRTY, true)
+    }
+
+    suspend fun isDirty(): Boolean = settings.snapshot().indexDirty
+
+    private suspend fun markClean() {
+        settings.edit {
+            it[Keys.INDEX_DIRTY] = false
+            it[Keys.LAST_INDEX_PUBLISH] = System.currentTimeMillis()
+        }
     }
 
     fun forget() {
         cached = null
         cachedUniqueId = null
-        dirty = false
     }
 
     private class Remote(
@@ -140,7 +145,7 @@ class LibraryIndex(
 
         val needsWrite = merge.remoteChanged || remote.shadowed
         if (!needsWrite || (merge.items.isEmpty() && remote.message == null)) {
-            dirty = false
+            markClean()
             return false
         }
 
@@ -175,7 +180,7 @@ class LibraryIndex(
             if (uniqueId != null) it[Keys.MANIFEST_UNIQUE_ID] = uniqueId
             it[Keys.MANIFEST_REV] = rev
         }
-        dirty = false
+        markClean()
         return true
     }
 

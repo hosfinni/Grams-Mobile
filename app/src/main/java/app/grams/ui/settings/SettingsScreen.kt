@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -335,18 +336,26 @@ private fun IdentityCard(settings: AppSettings, items: Int, check: ConnectionChe
             .fillMaxWidth()
             .heroSurface(GramsShapes.xl),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .halftone(c.ink, HalftoneField.Linear(Offset(1f, 0f), Offset(0.15f, 1f)), cell = 6.dp),
-        )
+        Box(Modifier.fillMaxWidth().height(88.dp)) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .halftone(c.ink, HalftoneField.Linear(Offset(1f, 0f), Offset(0.1f, 1.1f)), cell = 6.dp),
+            )
+            // The avatar straddles the banner edge, like a profile card.
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = 16.dp, y = 34.dp)
+                    .clip(CircleShape)
+                    .background(c.surface)
+                    .padding(5.dp),
+            ) {
+                HalftoneAvatar(settings.botName ?: "G", size = 64.dp)
+            }
+        }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.padding(top = 0.dp).clip(CircleShape).background(c.surface).padding(4.dp)) {
-                    HalftoneAvatar(settings.botName ?: "G", size = 60.dp)
-                }
-                Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                 HeroButton(
                     "Check",
                     onCheck,
@@ -356,7 +365,7 @@ private fun IdentityCard(settings: AppSettings, items: Int, check: ConnectionChe
                     loading = check == ConnectionCheck.Running,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(settings.botName ?: "Bot", style = Grams.type.headline, color = c.foreground)
             Text("@${settings.botUsername.orEmpty()}", style = Grams.type.mono, color = c.muted)
             Spacer(Modifier.height(16.dp))

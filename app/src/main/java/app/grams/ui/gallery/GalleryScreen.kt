@@ -258,7 +258,7 @@ private fun GalleryHero(
         Box(
             Modifier
                 .matchParentSize()
-                .halftone(c.ink, HalftoneField.Radial(Offset(1.05f, -0.05f), 0.95f), cell = 7.dp),
+                .halftone(c.ink, HalftoneField.Radial(Offset(1.08f, -0.08f), 0.82f), cell = 7.dp),
         )
         // The sphere sits on a paper-coloured disc so the two dot screens never overlap (no moiré).
         Box(

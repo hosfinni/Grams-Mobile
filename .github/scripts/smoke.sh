@@ -14,6 +14,11 @@ adb shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# The emulator's launcher sometimes ANRs right after boot; keep system dialogs out of the shots.
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put global anr_show_background 0
+sleep 15
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
 
 # A small camera roll to look at.
 adb shell mkdir -p /sdcard/DCIM/Camera
@@ -21,14 +26,20 @@ for f in sample/*.jpg; do adb push "$f" /sdcard/DCIM/Camera/ >/dev/null; done
 for f in sample/*.jpg; do
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/DCIM/Camera/$(basename "$f")" >/dev/null 2>&1
 done
-sleep 3
-adb shell content query --uri content://media/external/images/media --projection _id:_display_name | head -5
+# Wait until MediaStore has indexed the pushed photos.
+for i in $(seq 1 45); do
+  n=$(adb shell content query --uri content://media/external/images/media --projection _id 2>/dev/null | grep -c "Row:")
+  echo "indexed: $n"
+  [ "$n" -ge 18 ] && break
+  sleep 2
+done
 
 adb install -r -g "$APK"
 adb logcat -c
 
 shot() {
   sleep "${2:-3}"
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
   adb exec-out screencap -p > "$OUT/$1.png"
   convert "$OUT/$1.png" -resize 380x -quality 68 "$OUT/$1.jpg"
   echo "SHOT:$1:$(base64 -w0 "$OUT/$1.jpg")"
@@ -46,11 +57,15 @@ shot 02-bot-step 3
 
 launch --ez demo true --ei tab 0 --es theme LIGHT
 shot 03-library-light 8
-adb shell input swipe 540 1700 540 700 400
-shot 04-library-scrolled 3
-adb shell input tap 400 1350
-shot 05-viewer 4
+adb shell input tap 150 1150
+shot 04-viewer 4
+adb shell input tap 1000 140
+shot 05-viewer-info 2
 adb shell input keyevent KEYCODE_BACK
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input swipe 540 1700 540 700 400
+shot 05b-library-scrolled 3
 
 launch --ez demo true --ei tab 1 --es theme LIGHT
 shot 06-sync-light 6
