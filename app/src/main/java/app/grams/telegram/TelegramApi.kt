@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -175,7 +176,7 @@ class TelegramApi(
                             val buffer = ByteArray(BUFFER)
                             var total = 0L
                             while (true) {
-                                coroutineContext.ensureActiveCompat()
+                                ensureActive()
                                 val read = input.read(buffer)
                                 if (read == -1) break
                                 out.write(buffer, 0, read)
@@ -330,9 +331,4 @@ private suspend fun Call.executeCancellable(): Response {
     } finally {
         handle?.dispose()
     }
-}
-
-private fun kotlin.coroutines.CoroutineContext.ensureActiveCompat() {
-    val job = this[Job]
-    if (job != null && !job.isActive) throw job.getCancellationException()
 }
