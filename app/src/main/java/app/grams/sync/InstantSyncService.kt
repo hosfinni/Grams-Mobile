@@ -39,11 +39,17 @@ class InstantSyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(
-            Notifications.ID_WATCHER,
-            Notifications.watcher(this, container.engine.state.value),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-        )
+        try {
+            startForeground(
+                Notifications.ID_WATCHER,
+                Notifications.watcher(this, container.engine.state.value),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } catch (e: Exception) {
+            // Android refused (background start restrictions). The content-trigger job still covers us.
+            stopSelf()
+            return
+        }
         isRunning = true
 
         val handler = Handler(Looper.getMainLooper())

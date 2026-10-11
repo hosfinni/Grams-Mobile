@@ -90,6 +90,9 @@ interface CloudDao {
     @Query("SELECT * FROM cloud_items")
     suspend fun all(): List<CloudItemEntity>
 
+    @Query("SELECT COUNT(*) FROM cloud_items")
+    suspend fun count(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CloudItemEntity)
 

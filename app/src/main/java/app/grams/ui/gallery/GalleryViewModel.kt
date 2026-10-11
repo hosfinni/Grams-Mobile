@@ -7,6 +7,7 @@ import app.grams.data.db.CloudStats
 import app.grams.data.db.GalleryRow
 import app.grams.data.db.GalleryStatus
 import app.grams.data.db.LocalState
+import app.grams.data.settings.ReverseMode
 import app.grams.sync.SyncState
 import app.grams.sync.SyncTrigger
 import app.grams.ui.common.Format
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -76,7 +78,15 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueCounts())
 
-    val content: StateFlow<GalleryContent> = combine(container.db.cloud().observeGallery(), _filter) { all, filter ->
+    private val showOtherDevices = container.settings.settings.map { it.reverseMode != ReverseMode.OFF }.distinctUntilChanged()
+
+    val content: StateFlow<GalleryContent> = combine(
+        container.db.cloud().observeGallery(),
+        _filter,
+        showOtherDevices,
+    ) { everything, filter, showRemote ->
+        // With reverse sync off, items that only exist in the cloud (from other phones) stay hidden.
+        val all = if (showRemote) everything else everything.filter { it.status != GalleryStatus.CLOUD }
         val rows = all.filter { row ->
             when (filter) {
                 GalleryFilter.ALL -> true

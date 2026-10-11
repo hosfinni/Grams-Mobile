@@ -86,6 +86,14 @@ class SyncEngine(
 
     val isRunning: Boolean get() = runLock.isLocked
 
+    /** Debug builds' demo mode turns the engine off so screenshots never touch the network. */
+    @Volatile
+    var offline: Boolean = false
+
+    internal fun debugState(state: SyncState) {
+        _state.value = state
+    }
+
     /** Something changed in the gallery: if a pass is running, make it rescan before moving on. */
     fun poke() {
         if (runLock.isLocked) rerun.set(true)
@@ -93,6 +101,7 @@ class SyncEngine(
 
     /** Runs a sync pass, or asks the pass that's already running to go around once more. */
     suspend fun run(trigger: SyncTrigger): SyncOutcome {
+        if (offline) return SyncOutcome.Done
         if (!runLock.tryLock()) {
             rerun.set(true)
             return SyncOutcome.Busy
@@ -233,8 +242,10 @@ class SyncEngine(
                     known == null -> if (accepted) upserts += row.toEntity()
                     known.origin == LocalOrigin.CLOUD -> Unit
                     known.size == row.size && known.dateModified == row.dateModified -> Unit
-                    // The file was edited in place. Back up the new version.
-                    accepted -> upserts += row.toEntity()
+                    // Edited in place: back up the new version and retire the old one afterwards.
+                    accepted -> upserts += row.toEntity(
+                        replaces = if (known.state == LocalState.SYNCED) known.cloudId else known.replacesCloudId,
+                    )
                     known.state != LocalState.SYNCED -> drops += known.mediaId
                 }
             }
@@ -271,7 +282,7 @@ class SyncEngine(
         settings.set(Keys.LAST_FULL_SCAN, System.currentTimeMillis())
     }
 
-    private fun MediaRow.toEntity() = LocalMediaEntity(
+    private fun MediaRow.toEntity(replaces: String? = null) = LocalMediaEntity(
         mediaId = id,
         uri = uri.toString(),
         displayName = displayName,
@@ -285,6 +296,7 @@ class SyncEngine(
         relativePath = relativePath,
         state = LocalState.PENDING,
         origin = LocalOrigin.DEVICE,
+        replacesCloudId = replaces,
     )
 
     // endregion
@@ -348,6 +360,7 @@ class SyncEngine(
                     db.local().markSynced(item.mediaId, sha, sha)
                     if (existing.localMediaId == null) db.cloud().setLocal(sha, item.mediaId)
                 }
+                retireReplaced(item, sha, chatId)
                 return UploadResult.DEDUPED
             }
 
@@ -436,6 +449,7 @@ class SyncEngine(
                 db.local().markSynced(item.mediaId, sha, sha)
                 db.parts().clear(sha)
             }
+            retireReplaced(item, sha, chatId)
             index.markDirty()
             log.info("Uploaded ${item.displayName} · ${item.size.formatBytes()}")
             return UploadResult.UPLOADED
@@ -467,6 +481,24 @@ class SyncEngine(
         } finally {
             _state.update { it.copy(transfer = null) }
         }
+    }
+
+    /** After an edited file is uploaded, the cloud copy of its previous version is removed. */
+    private suspend fun retireReplaced(item: LocalMediaEntity, sha: String, chatId: Long) {
+        val old = item.replacesCloudId ?: return
+        if (old == sha) return
+        val previous = db.cloud().get(old) ?: return
+        if (previous.deletedAt != null) return
+        db.cloud().markDeleted(listOf(old), System.currentTimeMillis())
+        index.markDirty()
+        for (part in previous.parts) {
+            try {
+                api.deleteMessage(chatId, part.messageId)
+            } catch (e: TelegramApiException) {
+                // Old messages may be past Telegram's deletion window; the index tombstone is what matters.
+            }
+        }
+        log.info("Replaced the earlier version of ${item.displayName}")
     }
 
     private fun caption(item: LocalMediaEntity, s: AppSettings, idx: Int, count: Int): String = buildString {

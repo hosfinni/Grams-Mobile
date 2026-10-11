@@ -74,9 +74,9 @@ private val NavItems = listOf(
 )
 
 @Composable
-fun MainShell(settings: AppSettings) {
+fun MainShell(settings: AppSettings, initialTab: Int = 0) {
     val container = LocalContainer.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var lastViewerIndex by remember { mutableIntStateOf(0) }
     val gallery: GalleryViewModel = viewModel { GalleryViewModel(container) }

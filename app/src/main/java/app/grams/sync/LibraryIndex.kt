@@ -106,7 +106,8 @@ class LibraryIndex(
         val indexMessage: TgMessage = message ?: return Remote(null, null, false)
         val doc = indexMessage.document ?: return Remote(null, null, false)
 
-        val alreadyApplied = doc.fileUniqueId == s.manifestUniqueId
+        // If the local catalogue was wiped, apply the index again even though we've seen this version.
+        val alreadyApplied = doc.fileUniqueId == s.manifestUniqueId && db.cloud().count() > 0
         val manifest: Manifest? = (if (doc.fileUniqueId == cachedUniqueId) cached else null)
             ?: if (needItems || !alreadyApplied) {
                 ManifestCodec.decode(api.downloadBytes(doc.fileId)).also {

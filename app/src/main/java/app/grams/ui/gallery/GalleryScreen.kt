@@ -271,7 +271,7 @@ private fun GalleryHero(
                 .background(c.background),
             contentAlignment = Alignment.Center,
         ) {
-            HalftoneSphere(Modifier.size(188.dp), cell = 5.dp)
+            HalftoneSphere(Modifier.size(188.dp), cell = 5.dp, animated = active)
         }
         Column(
             Modifier

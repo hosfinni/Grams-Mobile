@@ -396,13 +396,16 @@ enum class ChipTone { Dot, Solid, Outline }
 @Composable
 fun StatusChip(text: String, modifier: Modifier = Modifier, tone: ChipTone = ChipTone.Dot, pulsing: Boolean = false) {
     val c = Grams.colors
-    val transition = rememberInfiniteTransition(label = "pulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "pulse",
-    )
+    val pulse: androidx.compose.runtime.State<Float>? = if (pulsing) {
+        rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "pulse",
+        )
+    } else {
+        null
+    }
     val bg = when (tone) {
         ChipTone.Solid -> c.accent
         else -> Color.Transparent
@@ -421,7 +424,7 @@ fun StatusChip(text: String, modifier: Modifier = Modifier, tone: ChipTone = Chi
             Box(
                 Modifier
                     .size(7.dp)
-                    .graphicsLayer { alpha = if (pulsing) pulse else 1f }
+                    .graphicsLayer { alpha = pulse?.value ?: 1f }
                     .clip(CircleShape)
                     .background(c.foreground),
             )

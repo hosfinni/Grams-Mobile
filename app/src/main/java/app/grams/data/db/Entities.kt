@@ -46,6 +46,8 @@ data class LocalMediaEntity(
     val error: String? = null,
     val attempts: Int = 0,
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Cloud entry of a previous version of this file (edited in place); retired after upload. */
+    val replacesCloudId: String? = null,
 )
 
 @Serializable

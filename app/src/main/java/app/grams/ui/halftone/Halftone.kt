@@ -215,7 +215,7 @@ fun Modifier.halftone(
     }
 }
 
-/** A slowly turning halftone sphere: the brand mark, used on headers and empty states. */
+/** A halftone sphere: the brand mark. Its light slowly orbits while [animated]. */
 @Composable
 fun HalftoneSphere(
     modifier: Modifier = Modifier,
@@ -224,33 +224,33 @@ fun HalftoneSphere(
     animated: Boolean = true,
     inkIsShadow: Boolean = !Grams.colors.isDark,
 ) {
-    val transition = rememberInfiniteTransition(label = "sphere")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "light",
-    )
-    Box(
-        modifier.halftone(
-            ink = ink,
-            field = HalftoneField.Sphere(),
-            cell = cell,
-            inkIsShadow = inkIsShadow,
-            light = {
-                if (!animated) {
-                    Offset(-0.55f, -0.65f)
-                } else {
+    if (animated) {
+        val transition = rememberInfiniteTransition(label = "sphere")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "light",
+        )
+        Box(
+            modifier.halftone(
+                ink = ink,
+                field = HalftoneField.Sphere(),
+                cell = cell,
+                inkIsShadow = inkIsShadow,
+                light = {
                     val a = phase * 2 * PI
                     Offset((-0.55 + 0.35 * cos(a)).toFloat(), (-0.6 + 0.25 * sin(a)).toFloat())
-                }
-            },
-        ),
-    )
+                },
+            ),
+        )
+    } else {
+        Box(modifier.halftone(ink = ink, field = HalftoneField.Sphere(), cell = cell, inkIsShadow = inkIsShadow))
+    }
 }
 
 /**
- * Progress as a halftone orb that fills from the bottom with a gently moving surface.
+ * Progress as a halftone orb that fills from the bottom; its surface ripples while [moving].
  * [progress] is read at draw time so animating it never recomposes.
  */
 @Composable
@@ -261,13 +261,22 @@ fun HalftoneOrb(
     cell: Dp = 5.dp,
     moving: Boolean = true,
 ) {
-    val transition = rememberInfiniteTransition(label = "orb")
-    val time by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "time",
-    )
+    if (moving) {
+        val transition = rememberInfiniteTransition(label = "orb")
+        val time by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "time",
+        )
+        OrbCanvas(progress, { time }, modifier, ink, cell)
+    } else {
+        OrbCanvas(progress, { 0.15f }, modifier, ink, cell)
+    }
+}
+
+@Composable
+private fun OrbCanvas(progress: () -> Float, time: () -> Float, modifier: Modifier, ink: Color, cell: Dp) {
     val density = LocalDensity.current
     val cellPx = with(density) { cell.toPx() }
     val shader = remember { HalftoneShaders.field() }
@@ -284,7 +293,7 @@ fun HalftoneOrb(
         shader.setFloatUniform("light", -0.5f, -0.6f, 0.6f)
         shader.setFloatUniform("polarity", 1f)
         shader.setFloatUniform("amount", progress().coerceIn(0f, 1f))
-        shader.setFloatUniform("time", if (moving) time else 0f)
+        shader.setFloatUniform("time", time())
         drawRect(brush)
     }
 }
