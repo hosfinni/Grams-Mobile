@@ -9,6 +9,9 @@ it, or automatically.
 
 The interface is monochrome and HeroUI-inspired, with halftone dot screens rendered live on the GPU.
 
+**On a PC?** [Grams for Linux](desktop/README.md) is the desktop edition for Arch Linux. It backs up your
+Pictures and Screenshots folders (and any other folder you choose) into the same group and library.
+
 ![Grams: welcome, library (light and dark), sync and settings](docs/screenshots.jpg)
 
 <sub>Screenshots from the CI emulator run, using the debug build's demo data (the abstract "photos" are generated test images).</sub>
