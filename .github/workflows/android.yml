@@ -91,6 +91,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          # The emulator wants 1.2× the data partition free on disk (7.2 GB for pixel_7's default),
+          # and hosted runners now fall just short. The smoke test needs a fraction of that.
+          disk-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/smoke.sh "$(ls apk/debug/*.apk | head -1)"
