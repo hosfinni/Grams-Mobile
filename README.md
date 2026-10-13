@@ -9,8 +9,11 @@ it, or automatically.
 
 The interface is monochrome and HeroUI-inspired, with halftone dot screens rendered live on the GPU.
 
-**On a PC?** [Grams for Linux](desktop/README.md) is the desktop edition for Arch Linux. It backs up your
-Pictures and Screenshots folders (and any other folder you choose) into the same group and library.
+**[Download the latest APK](https://github.com/hosfinni/Grams-Mobile/releases/latest)**
+
+**On a PC?** [Grams for Linux](https://github.com/hosfinni/Grams-Desktop) is the desktop edition for Arch Linux.
+It backs up your Pictures and Screenshots folders (and any other folder you choose) into the same group and
+library.
 
 ![Grams: welcome, library (light and dark), sync and settings](docs/screenshots.jpg)
 
@@ -68,9 +71,10 @@ Bots can't read a chat's history, but they *can* read the chat's pinned message.
 
 ## Setup
 
-1. **Install the app.** Grab `grams-apk` from the latest successful
-   [Actions run](../../actions/workflows/android.yml) and install `app-release.apk`. Or build it yourself (see
-   below).
+1. **Install the app.** Download `grams-<version>.apk` from the
+   [latest release](https://github.com/hosfinni/Grams-Mobile/releases/latest) on your phone and open it. Or build
+   it yourself (see below). A build of the very latest commit is in the `grams-apk` artifact of the latest
+   [Android workflow run](https://github.com/hosfinni/Grams-Mobile/actions/workflows/android.yml).
 2. **Create a bot.** Open [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token into Grams.
 3. **Link a group.** Tap *Add @yourbot to a group* in Grams. Telegram opens a group picker and suggests admin
    rights for the bot (pin and delete messages). Keep them. Back in Grams the group appears automatically.
@@ -132,6 +136,15 @@ app/src/main/java/app/grams/
 ├── sync/       Sync engine, library index sync, WorkManager jobs, instant-upload service, notifications
 └── ui/         Compose UI: theme, icons, AGSL halftone shaders, Hero components, screens
 ```
+
+## Releasing
+
+1. In `app/build.gradle.kts`, raise `versionCode` by one and set `versionName` to the new version.
+2. Commit, then tag and push: `git tag v1.1.0 && git push origin main v1.1.0`.
+
+The Android workflow builds and tests the tag, runs the emulator smoke test, and publishes
+`grams-<version>.apk` as a [GitHub release](https://github.com/hosfinni/Grams-Mobile/releases). It refuses to
+publish if the tag doesn't match `versionName`, so a release never ships under the wrong number.
 
 ## Credits
 

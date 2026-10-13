@@ -44,7 +44,7 @@ jobs:
           for f in test.log build.log; do
             [ -f "$f" ] || continue
             echo "===== $f"
-            grep -E "^e: |^\[ksp\]|error:|FAILED|What went wrong|Test.*FAILED|Exception" "$f" | grep -v "^\s*at " | sed 's#file:///home/runner/work/Grams/Grams/app/src/main/java/app/grams/##' | head -80
+            grep -E "^e: |^\[ksp\]|error:|FAILED|What went wrong|Test.*FAILED|Exception" "$f" | grep -v "^\s*at " | sed "s#file://$GITHUB_WORKSPACE/app/src/main/java/app/grams/##" | head -80
           done
           find app/build/test-results -name "*.xml" 2>/dev/null | xargs -r grep -l "<failure" | xargs -r grep -h -A4 "<failure" | head -60
 
@@ -110,3 +110,38 @@ jobs:
           name: screenshots
           path: screens
           if-no-files-found: ignore
+
+  # Pushing a tag such as v1.0.0 publishes the release APK as a GitHub release, once the build,
+  # the unit tests and the emulator smoke test have passed.
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the app version
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          echo "Tag $GITHUB_REF_NAME, versionName $version"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag must match versionName in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: grams-apk
+          path: apk
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          cp "$(ls apk/release/*.apk | head -1)" "dist/grams-$VERSION.apk"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Grams $VERSION" --generate-notes
