@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -43,7 +44,11 @@ class InstantSyncService : Service() {
             startForeground(
                 Notifications.ID_WATCHER,
                 Notifications.watcher(this, container.engine.state.value),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+                },
             )
         } catch (e: Exception) {
             // Android refused (background start restrictions). The content-trigger job still covers us.
@@ -133,3 +138,4 @@ class InstantSyncService : Service() {
         }
     }
 }
+

@@ -57,6 +57,10 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 34]
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -95,7 +99,7 @@ jobs:
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -107,7 +111,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
+          name: screenshots-api-${{ matrix.api }}
           path: screens
           if-no-files-found: ignore
 
@@ -145,3 +149,4 @@ jobs:
           mkdir dist
           cp "$(ls apk/release/*.apk | head -1)" "dist/grams-$VERSION.apk"
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Grams $VERSION" --generate-notes
+

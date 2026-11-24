@@ -45,7 +45,6 @@ data class AppSettings(
     val paused: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val gridColumns: Int = 4,
-    val halftonePreviews: Boolean = true,
     val deviceId: String = "",
     val deviceName: String = Build.MODEL ?: "Android",
     val mediaStoreVersion: String? = null,
@@ -95,7 +94,6 @@ object Keys {
     val PAUSED = booleanPreferencesKey("paused")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val GRID_COLUMNS = intPreferencesKey("grid_columns")
-    val HALFTONE_PREVIEWS = booleanPreferencesKey("halftone_previews")
     val DEVICE_ID = stringPreferencesKey("device_id")
     val DEVICE_NAME = stringPreferencesKey("device_name")
     val MEDIA_STORE_VERSION = stringPreferencesKey("media_store_version")
@@ -143,13 +141,11 @@ class SettingsStore(private val context: Context) {
     suspend fun disconnect() = edit { prefs ->
         val theme = prefs[Keys.THEME_MODE]
         val grid = prefs[Keys.GRID_COLUMNS]
-        val halftone = prefs[Keys.HALFTONE_PREVIEWS]
         val deviceId = prefs[Keys.DEVICE_ID]
         val deviceName = prefs[Keys.DEVICE_NAME]
         prefs.clear()
         theme?.let { prefs[Keys.THEME_MODE] = it }
         grid?.let { prefs[Keys.GRID_COLUMNS] = it }
-        halftone?.let { prefs[Keys.HALFTONE_PREVIEWS] = it }
         deviceId?.let { prefs[Keys.DEVICE_ID] = it }
         deviceName?.let { prefs[Keys.DEVICE_NAME] = it }
     }
@@ -179,7 +175,6 @@ class SettingsStore(private val context: Context) {
             paused = this[Keys.PAUSED] ?: d.paused,
             themeMode = this[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
             gridColumns = (this[Keys.GRID_COLUMNS] ?: d.gridColumns).coerceIn(2, 6),
-            halftonePreviews = this[Keys.HALFTONE_PREVIEWS] ?: d.halftonePreviews,
             deviceId = this[Keys.DEVICE_ID] ?: d.deviceId,
             deviceName = this[Keys.DEVICE_NAME] ?: d.deviceName,
             mediaStoreVersion = this[Keys.MEDIA_STORE_VERSION],
@@ -195,3 +190,4 @@ class SettingsStore(private val context: Context) {
         )
     }
 }
+

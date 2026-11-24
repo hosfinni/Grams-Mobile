@@ -1,5 +1,8 @@
 package app.grams.ui.gallery
 
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.grams.AppContainer
@@ -133,11 +136,6 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun selectedCloudIds(): List<String> {
-        val keys = _selection.value
-        return content.value.rows.filter { it.rowKey in keys }.mapNotNull { it.cloudId }
-    }
-
     /** Queues originals for the selected cloud-only items. Returns how many were queued. */
     fun downloadSelected(): Int {
         val ids = content.value.rows
@@ -156,17 +154,49 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun removeSelectedFromCloud(onDone: (Int) -> Unit) {
-        val ids = selectedCloudIds()
-        clearSelection()
-        removeFromCloud(ids, onDone)
+    private val _deletion = MutableStateFlow<List<GalleryRow>>(emptyList())
+    val deletion = _deletion.asStateFlow()
+    private val _deleting = MutableStateFlow(false)
+    val deleting = _deleting.asStateFlow()
+    private val _localDeleteRequest = MutableStateFlow<List<Uri>>(emptyList())
+    val localDeleteRequest = _localDeleteRequest.asStateFlow()
+    private val _deleteResult = MutableStateFlow<String?>(null)
+    val deleteResult = _deleteResult.asStateFlow()
+    private var localConsent: CompletableDeferred<Boolean>? = null
+
+    fun requestDeletion(rows: List<GalleryRow>) {
+        if (!_deleting.value) _deletion.value = rows.distinctBy { it.rowKey }
     }
 
-    fun removeFromCloud(ids: List<String>, onDone: (Int) -> Unit) {
-        if (ids.isEmpty()) return
-        container.appScope.launch {
-            val result = runCatching { container.engine.removeFromCloud(ids) }
-            viewModelScope.launch { onDone(if (result.isSuccess) ids.size else -1) }
+    fun dismissDeletion() { if (!_deleting.value) _deletion.value = emptyList() }
+    fun dismissDeleteResult() { _deleteResult.value = null }
+    fun localRequestLaunched() { _localDeleteRequest.value = emptyList() }
+    fun localDeletionResult(approved: Boolean) { localConsent?.complete(approved) }
+
+    fun confirmDeletion() {
+        if (_deleting.value || _deletion.value.isEmpty()) return
+        val rows = _deletion.value
+        _deleting.value = true
+        viewModelScope.launch {
+            try {
+                _deleteResult.value = container.engine.deletePhotos(rows) { uris ->
+                    val consent = CompletableDeferred<Boolean>()
+                    localConsent = consent
+                    _localDeleteRequest.value = uris
+                    consent.await()
+                }
+                for (id in rows.mapNotNull { it.cloudId }) container.originals.remove(id)
+                clearSelection()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _deleteResult.value = "Deletion could not finish: ${e.message ?: "Please try again"}"
+            } finally {
+                localConsent = null
+                _localDeleteRequest.value = emptyList()
+                _deletion.value = emptyList()
+                _deleting.value = false
+            }
         }
     }
 
@@ -207,3 +237,4 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         return out
     }
 }
+

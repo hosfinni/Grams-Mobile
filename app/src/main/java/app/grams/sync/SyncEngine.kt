@@ -3,6 +3,7 @@ package app.grams.sync
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import app.grams.data.db.GalleryRow
 import app.grams.data.db.CloudItemEntity
 import app.grams.data.db.CloudPart
 import app.grams.data.db.GramsDatabase
@@ -26,6 +27,7 @@ import app.grams.media.Thumbnailer
 import app.grams.media.toHex
 import app.grams.telegram.SourceChangedException
 import app.grams.telegram.TelegramApi
+import app.grams.telegram.deleteDocumentMessages
 import app.grams.telegram.TelegramApiException
 import app.grams.telegram.TelegramNetworkException
 import kotlinx.coroutines.CancellationException
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -684,26 +687,61 @@ class SyncEngine(
 
     // region User actions
 
-    /** Removes items from the cloud: tombstones in the index, then best-effort message deletion. */
-    suspend fun removeFromCloud(ids: List<String>): Int {
-        if (ids.isEmpty()) return 0
-        val s = settings.snapshot()
-        val chatId = s.chatId ?: return 0
-        val items = ids.chunked(500).flatMap { db.cloud().getByIds(it) }
-        db.cloud().markDeleted(ids, System.currentTimeMillis())
-        index.markDirty()
-        index.publish()
-        var deleted = 0
-        for (part in items.flatMap { it.parts }) {
-            val ok = try {
-                api.deleteMessage(chatId, part.messageId)
-            } catch (e: TelegramApiException) {
-                false
+    /** Serialize deletion with sync so a photo cannot upload/download again during consent. */
+    suspend fun deletePhotos(
+        rows: List<GalleryRow>,
+        confirmLocal: suspend (List<Uri>) -> Boolean,
+    ): String = runLock.withLock {
+        val localIds = rows.mapNotNull { it.mediaId }.distinct()
+        val locals = localIds.chunked(500).flatMap { db.local().getByIds(it) }
+        // A queued photo may have finished uploading while this action waited for sync.
+        val cloudIds = (rows.mapNotNull { it.cloudId } + locals.mapNotNull { it.cloudId }).distinct()
+        val uris = (rows.mapNotNull { it.localUri } + locals.map { it.uri }).distinct().map(Uri::parse)
+        var removedLocal = 0
+        for (batch in uris.chunked(1000)) {
+            if (!confirmLocal(batch)) {
+                return@withLock "Deletion canceled. $removedLocal phone file(s) deleted; cloud copies kept."
             }
-            if (ok) deleted++
+            // RESULT_OK means MediaStore has performed the deletion, not merely granted access.
+            val ids = locals.filter { Uri.parse(it.uri) in batch }.map { it.mediaId }
+            db.withTransaction {
+                db.cloud().clearLocal(ids)
+                db.local().deleteIds(ids)
+            }
+            removedLocal += batch.size
         }
-        log.info("Removed ${items.size} item(s) from the cloud")
-        return deleted
+        val s = settings.snapshot()
+        val chatId = s.chatId
+        var removedCloud = 0
+        val failures = mutableListOf<String>()
+        for (id in cloudIds) {
+            val item = db.cloud().get(id) ?: continue
+            try {
+                check(chatId != null) { "Reconnect your Telegram group and try again" }
+                api.deleteDocumentMessages(chatId, item.parts.map { it.messageId })
+                // Only retire the entry after Telegram confirms every part is gone.
+                index.markDirty()
+                db.cloud().markDeleted(listOf(id), System.currentTimeMillis())
+                removedCloud++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "${item.name}: ${e.message ?: "Couldn't delete from Telegram"}"
+            }
+        }
+        if (removedCloud > 0) {
+            try {
+                index.publish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += "Files were deleted, but the library index could not update. Sync again to update other devices."
+            }
+        }
+        val summary = "Deleted $removedLocal phone file(s) and $removedCloud cloud item(s)."
+        if (failures.isEmpty()) summary else summary + "\n\n" + failures.take(3).joinToString("\n") +
+            "\n\nCloud entries that failed are kept. Telegram bots cannot delete messages older than 48 hours. " +
+            "For those, delete the file messages in Telegram, then retry here. Check the bot's Delete messages permission for newer files."
     }
 
     suspend fun requestDownloads(ids: List<String>) {
@@ -773,3 +811,4 @@ class ScanFilter(private val s: AppSettings) {
         return s.folders.any { path.startsWith(it, ignoreCase = true) }
     }
 }
+

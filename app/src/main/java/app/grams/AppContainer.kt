@@ -11,6 +11,8 @@ import app.grams.media.LocalThumbKeyer
 import app.grams.media.MediaHasher
 import app.grams.media.MediaScanner
 import app.grams.media.MediaWriter
+import app.grams.media.OriginalCache
+import java.io.File
 import app.grams.media.PreviewCache
 import app.grams.media.Thumbnailer
 import app.grams.sync.DeviceConditions
@@ -55,6 +57,7 @@ class AppContainer(private val app: Application) {
     private val hasher = MediaHasher(app)
     private val writer = MediaWriter(app)
     val previews = PreviewCache(app, api)
+    val originals = OriginalCache(File(app.cacheDir, "originals"), api)
     val conditions = DeviceConditions(app)
     val log = SyncLog(db.log())
     val index = LibraryIndex(api, db, settings, log)
@@ -98,5 +101,7 @@ class AppContainer(private val app: Application) {
         index.forget()
         withContext(Dispatchers.IO) { db.clearAllTables() }
         previews.clear()
+        originals.clear()
     }
 }
+
