@@ -32,18 +32,13 @@ import app.grams.telegram.TelegramApiException
 import app.grams.telegram.TelegramNetworkException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.FileNotFoundException
@@ -54,7 +49,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -266,7 +260,7 @@ class SyncEngine(
                 db.local().upsertAll(upserts)
                 log.info(if (upserts.size == 1) "New: ${upserts[0].displayName}" else "Found ${upserts.size} new items")
             }
-            if (drops.isNotEmpty()) db.local().deleteIds(drops)
+            drops.chunked(500).forEach { db.local().deleteIds(it) }
         }
         val newGeneration = max(since, rows.maxOfOrNull { it.generation } ?: since)
         settings.edit {
@@ -295,7 +289,7 @@ class SyncEngine(
             }
         }
         val dropped = db.local().queued().filterNot { filter.accepts(it.mimeType, it.relativePath, it.dateTaken) }
-        if (dropped.isNotEmpty()) db.local().deleteIds(dropped.map { it.mediaId })
+        dropped.chunked(500).forEach { batch -> db.local().deleteIds(batch.map { it.mediaId }) }
         settings.set(Keys.LAST_FULL_SCAN, System.currentTimeMillis())
     }
 
@@ -658,30 +652,19 @@ class SyncEngine(
         val missing = db.cloud().thumbRefs().filterNot { previews.isCached(it.uniqueId) }
         if (missing.isEmpty()) return
         phase(SyncPhase.PREVIEWS, "Fetching previews")
-        val done = AtomicInteger(0)
-        val failures = AtomicInteger(0)
         _state.update { it.copy(previewsDone = 0, previewsTotal = missing.size) }
-        val gate = Semaphore(4)
-        coroutineScope {
-            missing.map { ref ->
-                async {
-                    gate.withPermit {
-                        if (deletionPending.get() || failures.get() > 25 || !conditions.isOnline()) return@withPermit
-                        try {
-                            previews.get(ref.fileId, ref.uniqueId)
-                            failures.set(0)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            failures.incrementAndGet()
-                        }
-                        val n = done.incrementAndGet()
-                        if (n % 8 == 0 || n == missing.size) _state.update { it.copy(previewsDone = n) }
-                    }
-                }
-            }.awaitAll()
+        try {
+            prefetchMissingPreviews(
+                missing,
+                shouldStop = { deletionPending.get() || !conditions.isOnline() },
+                fetch = { previews.get(it.fileId, it.uniqueId) },
+                onProgress = { n ->
+                    if (n % 8 == 0 || n == missing.size) _state.update { it.copy(previewsDone = max(it.previewsDone, n)) }
+                },
+            )
+        } finally {
+            _state.update { it.copy(previewsDone = 0, previewsTotal = 0) }
         }
-        _state.update { it.copy(previewsDone = 0, previewsTotal = 0) }
     }
 
     // endregion

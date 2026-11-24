@@ -1,8 +1,11 @@
 package app.grams.manifest
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -67,6 +70,7 @@ data class ManifestPart(
     @SerialName("s") val size: Long,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 object ManifestCodec {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -75,16 +79,15 @@ object ManifestCodec {
     }
 
     fun encode(manifest: Manifest): ByteArray {
-        val raw = json.encodeToString(Manifest.serializer(), manifest).toByteArray(Charsets.UTF_8)
-        val out = ByteArrayOutputStream(raw.size / 4 + 64)
-        GZIPOutputStream(out).use { it.write(raw) }
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { json.encodeToStream(Manifest.serializer(), manifest, it) }
         return out.toByteArray()
     }
 
     fun decode(bytes: ByteArray): Manifest {
         val isGzip = bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
-        val raw = if (isGzip) GZIPInputStream(bytes.inputStream()).use { it.readBytes() } else bytes
-        val manifest = json.decodeFromString(Manifest.serializer(), raw.toString(Charsets.UTF_8))
+        val input = if (isGzip) GZIPInputStream(bytes.inputStream()) else bytes.inputStream()
+        val manifest = input.use { json.decodeFromStream(Manifest.serializer(), it) }
         require(manifest.format.startsWith("grams/")) { "Not a Grams library index" }
         return manifest
     }
