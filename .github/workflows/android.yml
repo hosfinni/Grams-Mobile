@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      apks_built: ${{ steps.apks.outcome == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -27,6 +29,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
 
       - name: Build APKs
+        id: apks
         run: ./gradlew --no-daemon assembleDebug assembleRelease 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
       - name: Upload APKs
@@ -57,6 +60,8 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
+    # Test successful builds even if GitHub cannot store the APK artifacts.
+    if: ${{ always() && needs.build.outputs.apks_built == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,9 +73,27 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
+        id: download_apk
+        continue-on-error: true
         with:
           name: grams-apk
           path: apk
+
+      - uses: actions/setup-java@v4
+        if: steps.download_apk.outcome != 'success'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.download_apk.outcome != 'success'
+
+      - name: Build debug APK when artifact storage is unavailable
+        if: steps.download_apk.outcome != 'success'
+        run: |
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p apk/debug
+          cp app/build/outputs/apk/debug/*.apk apk/debug/
 
       # The emulator wants 1.2x its data partition free on disk, and hosted runners have shrunk
       # to just under that (7.35 GB free, 7.37 GB needed). Drop toolchains this job never uses.
@@ -109,6 +132,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: screenshots-api-${{ matrix.api }}

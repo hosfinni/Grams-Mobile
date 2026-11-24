@@ -95,7 +95,9 @@ shot 11-settings-dark 6
 # Exercise real MediaStore deletion on a local-only demo row. No Telegram credentials are used.
 launch --ez demo true --ei tab 0 --es theme LIGHT
 sleep 5
-PHOTO=PXL_20261018_093018.jpg
+# Demo marks the highest MediaStore id as local-only; scan completion order can vary.
+PHOTO=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | python3 -c 'import re,sys; rows=re.findall(r"_id=(\d+), _display_name=([^\r\n]+)",sys.stdin.read()); print(max(rows,key=lambda row:int(row[0]))[1])')
+[ -n "$PHOTO" ] || exit 1
 python3 .github/scripts/ui.py tap "$PHOTO" || exit 1
 python3 .github/scripts/ui.py tap "Delete photo" || exit 1
 python3 .github/scripts/ui.py tap "Delete" || exit 1

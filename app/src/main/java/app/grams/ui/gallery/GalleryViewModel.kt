@@ -202,6 +202,8 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
                 _localDeleteRequest.value = emptyList()
                 _deletion.value = emptyList()
                 _deleting.value = false
+                // Deletion makes the current sync yield after its active transfer. Resume the backlog.
+                container.scheduler.requestSync(SyncTrigger.MANUAL)
             }
         }
     }

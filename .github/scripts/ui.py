@@ -24,4 +24,5 @@ for attempt in range(10):
     except ET.ParseError:
         pass
     time.sleep(1)
+print(xml)
 sys.exit(f"UI element not found: {label}")
