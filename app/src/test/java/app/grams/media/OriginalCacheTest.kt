@@ -52,8 +52,8 @@ class OriginalCacheTest {
         val progress = mutableListOf<Float>()
         val result = cache.get(photo) { progress += it }
         assertEquals("abcdef", result.readText())
-        assertEquals(0f, progress.first())
-        assertEquals(1f, progress.last())
+        assertEquals(0f, progress.first(), 0.0001f)
+        assertEquals(1f, progress.last(), 0.0001f)
         assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
         assertEquals(result, cache.get(photo) {})
         assertEquals(4, server.requestCount)

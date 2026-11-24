@@ -702,7 +702,8 @@ fun HeroDialog(
             }
             Text(title, style = Grams.type.headline, color = Grams.colors.foreground)
             Spacer(Modifier.height(8.dp))
-            Text(message, style = Grams.type.body, color = Grams.colors.muted)
+            Text(message, style = Grams.type.body, color = Grams.colors.muted,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroButton(dismissText, onDismiss, Modifier.weight(1f), variant = ButtonVariant.Flat)

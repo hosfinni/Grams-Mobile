@@ -83,6 +83,7 @@ class SyncEngine(
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
     private val runLock = Mutex()
+    private val deletionPending = AtomicBoolean(false)
     private val rerun = AtomicBoolean(false)
     private val recovered = AtomicBoolean(false)
     @Volatile private var lastEmit = 0L
@@ -117,7 +118,7 @@ class SyncEngine(
                 rerun.set(false)
                 outcome = withContext(Dispatchers.IO) { guardedPass(trigger) }
                 passes++
-            } while (rerun.get() && (outcome == SyncOutcome.Done || outcome is SyncOutcome.Later) && passes < 25)
+            } while (!deletionPending.get() && rerun.get() && (outcome == SyncOutcome.Done || outcome is SyncOutcome.Later) && passes < 25)
             return outcome
         } finally {
             settle(outcome)
@@ -224,7 +225,7 @@ class SyncEngine(
 
         downloadQueue()
 
-        if (s.reverseMode != ReverseMode.OFF) prefetchPreviews()
+        if (!deletionPending.get() && s.reverseMode != ReverseMode.OFF) prefetchPreviews()
 
         val waitingUploads = if (s.uploadEnabled) db.local().pendingCount() else 0
         val waitingDownloads = db.cloud().downloadQueueSize(s.reverseMode == ReverseMode.ORIGINALS)
@@ -336,7 +337,7 @@ class SyncEngine(
                 total = done + db.local().pendingCount()
             }
             val s = settings.snapshot()
-            if (s.paused || !s.uploadEnabled || conditions.blockReason(s) != null) break
+            if (deletionPending.get() || s.paused || !s.uploadEnabled || conditions.blockReason(s) != null) break
             val item = db.local().nextUpload(MAX_ATTEMPTS, System.currentTimeMillis() - FAILED_RETRY_MS, skip) ?: break
             if (item.mimeType.startsWith("video/") && s.videosWifiOnly && !conditions.isUnmetered()) {
                 skip += item.mediaId
@@ -552,7 +553,7 @@ class SyncEngine(
         var done = 0
         while (true) {
             val current = settings.snapshot()
-            if (current.paused) break
+            if (deletionPending.get() || current.paused) break
             val includeAll = current.reverseMode == ReverseMode.ORIGINALS
             val item = db.cloud().nextDownload(includeAll, skip) ?: break
             // Downloads the user asked for go through on any network; automatic ones respect the rules.
@@ -665,7 +666,7 @@ class SyncEngine(
             missing.map { ref ->
                 async {
                     gate.withPermit {
-                        if (failures.get() > 25 || !conditions.isOnline()) return@withPermit
+                        if (deletionPending.get() || failures.get() > 25 || !conditions.isOnline()) return@withPermit
                         try {
                             previews.get(ref.fileId, ref.uniqueId)
                             failures.set(0)
@@ -691,7 +692,19 @@ class SyncEngine(
     suspend fun deletePhotos(
         rows: List<GalleryRow>,
         confirmLocal: suspend (List<Uri>) -> Boolean,
-    ): String = runLock.withLock {
+    ): String {
+        deletionPending.set(true)
+        try {
+            return runLock.withLock { deletePhotosLocked(rows, confirmLocal) }
+        } finally {
+            deletionPending.set(false)
+        }
+    }
+
+    private suspend fun deletePhotosLocked(
+        rows: List<GalleryRow>,
+        confirmLocal: suspend (List<Uri>) -> Boolean,
+    ): String {
         val selectedCloud = rows.mapNotNull { it.cloudId }.distinct().chunked(500)
             .flatMap { db.cloud().getByIds(it) }
         // A cloud-only photo may have been saved by sync while we waited for the lock.
@@ -703,7 +716,7 @@ class SyncEngine(
         var removedLocal = 0
         for (batch in uris.chunked(1000)) {
             if (!confirmLocal(batch)) {
-                return@withLock "Deletion canceled. $removedLocal phone file(s) deleted; cloud copies kept."
+                return "Deletion canceled. $removedLocal phone file(s) deleted; cloud copies kept."
             }
             // RESULT_OK means MediaStore has performed the deletion, not merely granted access.
             val ids = locals.filter { Uri.parse(it.uri) in batch }.map { it.mediaId }
@@ -742,7 +755,7 @@ class SyncEngine(
             }
         }
         val summary = "Deleted $removedLocal phone file(s) and $removedCloud cloud item(s)."
-        if (failures.isEmpty()) summary else summary + "\n\n" + failures.take(3).joinToString("\n") +
+        return if (failures.isEmpty()) summary else summary + "\n\n" + failures.take(3).joinToString("\n") +
             "\n\nCloud entries that failed are kept. Telegram bots cannot delete messages older than 48 hours. " +
             "For those, delete the file messages in Telegram, then retry here. Check the bot's Delete messages permission for newer files."
     }

@@ -134,7 +134,7 @@ interface CloudDao {
     @Query("UPDATE cloud_items SET localMediaId = :mediaId, downloadRequested = 0 WHERE id = :id")
     suspend fun setLocal(id: String, mediaId: Long?)
 
-    @Query("UPDATE cloud_items SET localMediaId = NULL, skipAutoDownload = 1 WHERE localMediaId IN (:mediaIds)")
+    @Query("UPDATE cloud_items SET localMediaId = NULL, skipAutoDownload = 1, downloadRequested = 0 WHERE localMediaId IN (:mediaIds)")
     suspend fun clearLocal(mediaIds: List<Long>)
 
     @Query("UPDATE cloud_items SET downloadRequested = 1 WHERE id IN (:ids) AND localMediaId IS NULL")
@@ -201,3 +201,4 @@ interface LogDao {
     @Query("DELETE FROM sync_log")
     suspend fun clear()
 }
+
