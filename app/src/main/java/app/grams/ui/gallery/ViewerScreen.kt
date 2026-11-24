@@ -84,6 +84,7 @@ import java.io.File
 @Composable
 fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
     val content by vm.content.collectAsStateWithLifecycle()
+    val deleting by vm.deleting.collectAsStateWithLifecycle()
     val rows = content.rows
     val toast = LocalToast.current
     val context = LocalContext.current
@@ -114,7 +115,7 @@ fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
             val row = rows.getOrNull(page) ?: return@HorizontalPager
             ViewerPage(
                 row = row,
-                active = page == pager.settledPage,
+                active = page == pager.settledPage && !deleting,
                 onTap = { chrome = !chrome },
                 onZoomChange = { if (page == pager.currentPage) zoomed = it },
             )
@@ -278,7 +279,7 @@ private fun CloudPreview(row: GalleryRow, active: Boolean, zoomModifier: Modifie
         error = null
         try {
             if (attempt > 0) container.originals.remove(id)
-            val item = container.db.cloud().get(id) ?: error("This photo is no longer available")
+            val item = container.db.cloud().get(id) ?: kotlin.error("This photo is no longer available")
             check(item.deletedAt == null) { "This photo was deleted" }
             original = container.originals.get(item) { progress = it }
         } catch (e: CancellationException) {

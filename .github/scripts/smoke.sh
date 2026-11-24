@@ -52,11 +52,21 @@ launch() {
 
 launch
 shot 01-welcome 5
-adb shell input tap 540 2215
+python3 .github/scripts/ui.py tap "Get started" || exit 1
 shot 02-bot-step 3
+python3 .github/scripts/ui.py tap "1. Open @BotFather in Telegram and send /newbot." || exit 1
+python3 .github/scripts/ui.py contains "Telegram opens a chat with its official bot maker" || exit 1
+shot 02b-bot-help 1
 
 launch --ez demo true --ei tab 0 --es theme LIGHT
 shot 03-library-light 8
+# This must stay alive on API 33 as well as 34; a swallowed startForeground error is a failure.
+adb shell dumpsys activity services "$PKG/app.grams.sync.InstantSyncService" > "$OUT/instant-service.txt"
+if ! grep -q 'isForeground=true' "$OUT/instant-service.txt"; then
+  cat "$OUT/instant-service.txt"
+  echo "Instant upload foreground service did not start"
+  exit 1
+fi
 adb shell input tap 150 1150
 shot 04-viewer 4
 adb shell input tap 1000 207
@@ -82,6 +92,28 @@ shot 10-sync-dark 6
 launch --ez demo true --ei tab 2 --es theme DARK
 shot 11-settings-dark 6
 
+# Exercise real MediaStore deletion on a local-only demo row. No Telegram credentials are used.
+launch --ez demo true --ei tab 0 --es theme LIGHT
+sleep 5
+PHOTO=PXL_20261018_093018.jpg
+python3 .github/scripts/ui.py tap "$PHOTO" || exit 1
+python3 .github/scripts/ui.py tap "Delete photo" || exit 1
+python3 .github/scripts/ui.py tap "Delete" || exit 1
+python3 .github/scripts/ui.py contains "Allow Grams" || exit 1
+adb shell input keyevent KEYCODE_BACK
+python3 .github/scripts/ui.py contains "Deletion canceled" || exit 1
+adb shell test -f "/sdcard/DCIM/Camera/$PHOTO" || exit 1
+python3 .github/scripts/ui.py tap "OK" || exit 1
+python3 .github/scripts/ui.py tap "Delete photo" || exit 1
+python3 .github/scripts/ui.py tap "Delete" || exit 1
+python3 .github/scripts/ui.py tap "Allow" || exit 1
+python3 .github/scripts/ui.py contains "Deleted 1 phone file(s) and 0 cloud item(s)." || exit 1
+if adb shell test -f "/sdcard/DCIM/Camera/$PHOTO"; then
+  echo "Photo still exists after confirmed deletion"
+  exit 1
+fi
+shot 12-deletion-result 1
+
 echo "===== crash buffer"
 CRASHES=$(adb logcat -d -b crash)
 echo "$CRASHES" | tail -80
@@ -93,3 +125,4 @@ if echo "$CRASHES" | grep -q "$PKG"; then
   exit 1
 fi
 exit 0
+

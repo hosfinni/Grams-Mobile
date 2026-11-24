@@ -172,10 +172,14 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
     fun dismissDeleteResult() { _deleteResult.value = null }
     fun localRequestLaunched() { _localDeleteRequest.value = emptyList() }
     fun localDeletionResult(approved: Boolean) { localConsent?.complete(approved) }
+    fun localDeletionFailed(message: String) {
+        localConsent?.completeExceptionally(IllegalStateException("Couldn't ask Android to delete the files: $message"))
+    }
 
     fun confirmDeletion() {
         if (_deleting.value || _deletion.value.isEmpty()) return
         val rows = _deletion.value
+        _deleteResult.value = null
         _deleting.value = true
         viewModelScope.launch {
             try {
@@ -185,7 +189,9 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
                     _localDeleteRequest.value = uris
                     consent.await()
                 }
-                for (id in rows.mapNotNull { it.cloudId }) container.originals.remove(id)
+                for (id in rows.mapNotNull { it.cloudId }) {
+                    if (container.db.cloud().get(id)?.deletedAt != null) container.originals.remove(id)
+                }
                 clearSelection()
             } catch (e: CancellationException) {
                 throw e

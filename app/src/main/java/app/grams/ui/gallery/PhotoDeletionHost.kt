@@ -5,6 +5,16 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import app.grams.ui.components.HeroCard
+import app.grams.ui.components.HeroSpinner
+import app.grams.ui.theme.Grams
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +43,7 @@ fun PhotoDeletionHost(vm: GalleryViewModel) {
             vm.localRequestLaunched()
         } catch (e: Exception) {
             vm.localRequestLaunched()
-            vm.localDeletionResult(false)
+            vm.localDeletionFailed(e.message ?: "Please try again")
         }
     }
 
@@ -49,11 +59,24 @@ fun PhotoDeletionHost(vm: GalleryViewModel) {
             onConfirm = vm::confirmDeletion,
         )
     }
+    if (deleting && result == null) {
+        Dialog(onDismissRequest = {}) {
+            HeroCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HeroSpinner()
+                    Text("Deleting files…", style = Grams.type.title, color = Grams.colors.foreground)
+                    Text("Waiting for any current sync and Android confirmation, then removing cloud files.",
+                        style = Grams.type.body, color = Grams.colors.muted)
+                }
+            }
+        }
+    }
     result?.let {
         HeroDialog(
             title = "Deletion result",
             message = it,
             confirmText = "OK",
+            dismissText = "Close",
             icon = GramsIcons.Trash,
             onDismiss = vm::dismissDeleteResult,
             onConfirm = vm::dismissDeleteResult,

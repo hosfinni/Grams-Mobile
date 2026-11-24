@@ -692,7 +692,10 @@ class SyncEngine(
         rows: List<GalleryRow>,
         confirmLocal: suspend (List<Uri>) -> Boolean,
     ): String = runLock.withLock {
-        val localIds = rows.mapNotNull { it.mediaId }.distinct()
+        val selectedCloud = rows.mapNotNull { it.cloudId }.distinct().chunked(500)
+            .flatMap { db.cloud().getByIds(it) }
+        // A cloud-only photo may have been saved by sync while we waited for the lock.
+        val localIds = (rows.mapNotNull { it.mediaId } + selectedCloud.mapNotNull { it.localMediaId }).distinct()
         val locals = localIds.chunked(500).flatMap { db.local().getByIds(it) }
         // A queued photo may have finished uploading while this action waited for sync.
         val cloudIds = (rows.mapNotNull { it.cloudId } + locals.mapNotNull { it.cloudId }).distinct()
