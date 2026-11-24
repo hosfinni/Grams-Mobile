@@ -173,6 +173,8 @@ data class GalleryRow(
     val thumbUniqueId: String?,
     val status: String,
     val downloadRequested: Boolean,
+    /** Keep this phone's cloud copy reachable after local deletion, even with reverse sync off. */
+    val wasOnDevice: Boolean = false,
 ) {
     val isVideo: Boolean get() = mime.startsWith("video/")
     val isInCloud: Boolean get() = cloudId != null
@@ -192,3 +194,4 @@ data class CloudStats(
 )
 
 data class StateCount(val state: String, val count: Int)
+

@@ -89,7 +89,7 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         showOtherDevices,
     ) { everything, filter, showRemote ->
         // With reverse sync off, items that only exist in the cloud (from other phones) stay hidden.
-        val all = if (showRemote) everything else everything.filter { it.status != GalleryStatus.CLOUD }
+        val all = if (showRemote) everything else everything.filter { it.status != GalleryStatus.CLOUD || it.wasOnDevice }
         val rows = all.filter { row ->
             when (filter) {
                 GalleryFilter.ALL -> true
