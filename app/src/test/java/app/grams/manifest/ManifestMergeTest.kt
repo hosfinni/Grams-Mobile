@@ -69,6 +69,19 @@ class ManifestMergeTest {
     }
 
     @Test
+    fun `codec preserves every entry in a 5000 photo index`() {
+        val items = List(5_000) { i ->
+            item(i.toString().padStart(64, '0'), messageId = i.toLong()).copy(
+                name = "Foto_🌄_$i.jpg",
+                thumbFileId = "thumb-file-$i",
+                thumbUniqueId = "thumb-$i",
+            )
+        }
+        val manifest = Manifest(rev = 42, items = items)
+        assertEquals(manifest, ManifestCodec.decode(ManifestCodec.encode(manifest)))
+    }
+
+    @Test
     fun `codec round trips through gzip and keeps short keys`() {
         val manifest = Manifest(rev = 7, updatedAt = 99, updatedBy = "Pixel", items = listOf(item("a"), item("b", deletedAt = 4)))
         val bytes = ManifestCodec.encode(manifest)

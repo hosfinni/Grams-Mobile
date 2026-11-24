@@ -14,8 +14,10 @@ import app.grams.telegram.ByteArraySource
 import app.grams.telegram.TelegramApi
 import app.grams.telegram.TelegramApiException
 import app.grams.telegram.TgMessage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,7 +69,7 @@ class LibraryIndex(
     )
 
     /** Fetches the index if it changed and folds it into the local catalogue. */
-    suspend fun pull() {
+    suspend fun pull(): Unit = withContext(Dispatchers.IO) {
         mutex.withLock {
             val remote = readRemote(needItems = false)
             // A newer pinned message hides the index from new devices: re-post it on top.
@@ -205,7 +207,17 @@ class LibraryIndex(
     /** Applies remote winners locally. Returns how many entries changed. */
     private suspend fun applyRemote(items: List<ManifestItem>): Int {
         if (items.isEmpty()) return 0
-        val local = db.cloud().getAllById()
+        return db.withTransaction {
+            var changed = 0
+            for (batch in items.asSequence().chunked(500)) {
+                changed += applyBatch(batch)
+            }
+            changed
+        }
+    }
+
+    private suspend fun applyBatch(items: List<ManifestItem>): Int {
+        val local = db.cloud().getByIds(items.map { it.id }).associateBy { it.id }
         val updates = ArrayList<CloudItemEntity>()
         for (r in items) {
             val l = local[r.id]
@@ -226,24 +238,19 @@ class LibraryIndex(
         if (updates.isEmpty()) return 0
         // Entries whose bytes already exist on this device get linked instead of downloaded.
         val unlinked = updates.filter { it.localMediaId == null }.map { it.id }
-        val onDevice = unlinked.chunked(500).flatMap { db.local().findBySha(it) }
+        val onDevice = db.local().findBySha(unlinked)
             .filter { it.sha256 != null }
             .associateBy { it.sha256!! }
         val linked = updates.map { u ->
             if (u.localMediaId == null) onDevice[u.id]?.let { u.copy(localMediaId = it.mediaId) } ?: u else u
         }
-        db.withTransaction {
-            db.cloud().upsertAll(linked)
-            onDevice.values.filter { it.state != LocalState.SYNCED && it.state != LocalState.DOWNLOADING }.forEach {
-                val sha = it.sha256 ?: return@forEach
-                db.local().markSynced(it.mediaId, sha, sha)
-            }
+        db.cloud().upsertAll(linked)
+        onDevice.values.filter { it.state != LocalState.SYNCED && it.state != LocalState.DOWNLOADING }.forEach {
+            val sha = it.sha256 ?: return@forEach
+            db.local().markSynced(it.mediaId, sha, sha)
         }
         return updates.size
     }
-
-    private suspend fun app.grams.data.db.CloudDao.getAllById(): Map<String, CloudItemEntity> =
-        all().associateBy { it.id }
 
     private fun TgMessage.isIndex(botId: Long?): Boolean {
         val name = document?.fileName ?: return false
