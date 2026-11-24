@@ -166,13 +166,7 @@ fun SettingsScreen(settings: AppSettings) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                SwitchRow(
-                    "Halftone previews",
-                    settings.halftonePreviews,
-                    { vm.set(Keys.HALFTONE_PREVIEWS, it) },
-                    subtitle = "Show cloud-only items as printed proofs until you download the original",
-                    icon = GramsIcons.Sparkles,
-                )
+
             }
         }
 
@@ -451,3 +445,4 @@ private fun openAppSettings(context: android.content.Context) {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 }
+

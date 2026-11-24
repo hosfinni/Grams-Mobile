@@ -10,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -700,7 +702,8 @@ fun HeroDialog(
             }
             Text(title, style = Grams.type.headline, color = Grams.colors.foreground)
             Spacer(Modifier.height(8.dp))
-            Text(message, style = Grams.type.body, color = Grams.colors.muted)
+            Text(message, style = Grams.type.body, color = Grams.colors.muted,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroButton(dismissText, onDismiss, Modifier.weight(1f), variant = ButtonVariant.Flat)
@@ -739,3 +742,4 @@ fun HalftoneAvatar(text: String, modifier: Modifier = Modifier, size: Dp = 48.dp
         }
     }
 }
+

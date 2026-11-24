@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +43,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -266,9 +272,12 @@ private fun BotStep(state: SetupState, vm: SetupViewModel) {
     ) {
         Instructions(
             listOf(
-                "Open @BotFather in Telegram and send /newbot.",
-                "Pick a name and a username ending in “bot”.",
-                "Copy the token BotFather replies with and paste it below.",
+                "Open @BotFather in Telegram and send /newbot." to
+                    "Tap Open @BotFather below. Telegram opens a chat with its official bot maker. Tap Start if you see it. Type /newbot into the message box and send it. BotFather will ask what you want to call your bot.",
+                "Pick a name and a username ending in “bot”." to
+                    "First send a friendly name, such as My Photo Box. Next send a unique username, such as MyPhotoBox123_bot. If BotFather says that name is taken, add different numbers and try again.",
+                "Copy the token BotFather replies with and paste it below." to
+                    "BotFather sends a long code containing a colon, like 123456789:ABC…. This is your bot token, not its username. Copy the whole code. Return to Grams, tap Paste, then Verify token. When your bot appears with Verified, tap Continue. Keep this code private: anyone with it can access your photos. For another phone, use this same token.",
             ),
         )
         Spacer(Modifier.height(14.dp))
@@ -365,9 +374,12 @@ private fun GroupStep(state: SetupState, vm: SetupViewModel) {
     ) {
         Instructions(
             listOf(
-                "Tap below and choose a group (or create one) for @$username.",
-                "Keep the admin rights Telegram suggests: pin and delete messages.",
-                "Come back here; the group appears automatically.",
+                "Tap below and choose a group (or create one) for @$username." to
+                    "Tap Add @$username to a group. In Telegram, choose a private group used only for your photos. If you need a new group, create one in Telegram first, then return and tap this button again. Do not use a public group or invite people who should not see your photos.",
+                "Keep the admin rights Telegram suggests: pin and delete messages." to
+                    "Accept the suggested administrator permissions. If the bot is already a member, open the group name, tap the edit pencil, then Administrators, and add your bot. Turn on Pin messages and Delete messages, then save. Pinning helps your other phones find the library; deleting lets Grams remove recent file messages.",
+                "Come back here; the group appears automatically." to
+                    "Return to Grams and tap your group under Groups found. Wait for the checks, then tap Use this group. If nothing appears, send /start in that Telegram group and return to Grams. On a second phone, use the same bot and group. The group id field is an optional fallback, not a phone number or group name.",
             ),
         )
         Spacer(Modifier.height(14.dp))
@@ -565,6 +577,11 @@ private fun AccessStep(vm: SetupViewModel) {
             )
         },
     ) {
+        SetupHelp("What should I tap in Android's permission boxes?",
+            "Tap Allow access below. Allow photos and videos so Grams can read your camera roll. On Android 13, tap Allow; on newer versions, choose Allow all when offered. Selected photos only will miss future pictures. Photo locations keeps existing GPS tags in backups; it does not track you. Notifications lets Grams show upload progress. You can skip optional permissions and change them later in Settings.")
+        SetupHelp("What if I pressed Don't allow?",
+            "Tap Allow access again. If Android no longer asks, open your phone's Settings, then Apps, Grams, Permissions. Allow Photos and videos, then return here. Without photo access, this phone cannot back up its camera roll, but it can still view cloud photos.")
+        Spacer(Modifier.height(14.dp))
         SettingsGroup(null) {
             PermissionLine(
                 GramsIcons.Gallery,
@@ -628,6 +645,13 @@ private fun PreferencesStep(state: SetupState, vm: SetupViewModel) {
             HeroButton("Start syncing", vm::finish, Modifier.fillMaxWidth(), size = ButtonSize.Lg, loading = state.finishing, icon = GramsIcons.Sync)
         },
     ) {
+        SetupHelp("Help me choose backup settings",
+            "Leave Back up this phone on to send camera photos to your private group. All camera photos includes photos already on this phone. New photos only starts with photos taken from now on. Instant upload watches for new photos while Grams is in the background. For a simple first setup, choose All camera photos and leave Instant upload on. Use Wi-Fi for a large first backup.")
+        SetupHelp("What do Off, Previews and Originals mean?",
+            "Off hides photos that are only in the cloud. Previews shows small pictures and saves phone space; opening a photo downloads its full version for viewing, with a progress bar. Download original saves a permanent phone copy. Originals saves every cloud photo and video to Pictures/Grams, which can use lots of storage. Choose Previews if you are unsure.")
+        SetupHelp("What happens after Start syncing?",
+            "Tap Start syncing once and wait for your Library to open. The Sync page shows uploads, downloads and any problems. Keep an internet connection while the first backup runs. If nothing uploads, check photo permission, the Camera folder selection and your Wi-Fi or charging rules on the Sync page. You can change your choices later.")
+        Spacer(Modifier.height(14.dp))
         SettingsGroup("Backup") {
             SwitchRow("Back up this phone", state.uploadEnabled, vm::setUploadEnabled, subtitle = "Camera photos and videos", icon = GramsIcons.CloudUpload)
             SwitchRow(
@@ -677,24 +701,32 @@ private fun PreferencesStep(state: SetupState, vm: SetupViewModel) {
 }
 
 @Composable
-private fun Instructions(steps: List<String>) {
+private fun Instructions(steps: List<Pair<String, String>>) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        steps.forEachIndexed { i, (title, detail) ->
+            SetupHelp("${i + 1}. $title", detail)
+        }
+    }
+}
+
+@Composable
+private fun SetupHelp(title: String, detail: String) {
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
     val c = Grams.colors
-    Column(Modifier.fillMaxWidth().heroSurface(GramsShapes.xl).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        steps.forEachIndexed { i, text ->
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .offset(y = 1.dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(c.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("${i + 1}", style = Grams.type.label, color = c.onAccent)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(text, style = Grams.type.body, color = c.foreground)
-            }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).heroSurface(GramsShapes.xl)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide help" else "Show help") { expanded = !expanded }
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = Grams.type.bodyStrong, color = c.foreground, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Icon(GramsIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(20.dp).rotate(if (expanded) 90f else 0f))
+        }
+        AnimatedVisibility(expanded) {
+            Text(detail, style = Grams.type.body, color = c.muted, modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp))
         }
     }
 }
@@ -704,3 +736,4 @@ private fun openLink(context: android.content.Context, url: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
+

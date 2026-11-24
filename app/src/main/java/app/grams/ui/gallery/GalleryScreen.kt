@@ -74,7 +74,6 @@ import app.grams.ui.common.LocalToast
 import app.grams.ui.components.ButtonSize
 import app.grams.ui.components.ButtonVariant
 import app.grams.ui.components.HeroButton
-import app.grams.ui.components.HeroDialog
 import app.grams.ui.components.HeroIconButton
 import app.grams.ui.components.HeroTabs
 import app.grams.ui.components.StatusChip
@@ -106,7 +105,6 @@ fun GalleryScreen(
 
     val gridState = rememberLazyGridState()
     val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
-    var confirmRemove by remember { mutableStateOf(false) }
     val selecting = selection.isNotEmpty()
 
     BackHandler(enabled = selecting) { vm.clearSelection() }
@@ -198,33 +196,18 @@ fun GalleryScreen(
             SelectionBar(
                 count = selection.size,
                 canDownload = selectedRows.any { it.status == GalleryStatus.CLOUD },
-                canRemove = selectedRows.any { it.cloudId != null },
+                canRemove = selectedRows.isNotEmpty(),
                 onClose = vm::clearSelection,
                 onSelectAll = vm::selectAll,
                 onDownload = {
                     val n = vm.downloadSelected()
                     toast.show("Downloading ${Format.plural(n, "original")}", GramsIcons.CloudDownload)
                 },
-                onRemove = { confirmRemove = true },
+                onRemove = { vm.requestDeletion(selectedRows) },
             )
         }
     }
 
-    if (confirmRemove) {
-        HeroDialog(
-            title = "Remove from cloud?",
-            message = "The selected items will be deleted from your Telegram group and disappear from every device's library. Copies already saved on phones stay where they are.",
-            confirmText = "Remove",
-            icon = GramsIcons.Trash,
-            onDismiss = { confirmRemove = false },
-            onConfirm = {
-                confirmRemove = false
-                vm.removeSelectedFromCloud { n ->
-                    toast.show(if (n >= 0) "Removed ${Format.plural(n, "item")}" else "Couldn't remove everything", GramsIcons.Trash)
-                }
-            },
-        )
-    }
 }
 
 internal fun syncHeadline(sync: SyncState, queue: QueueCounts): Pair<String, Boolean> {
@@ -500,7 +483,7 @@ private fun SelectionBar(
             overflow = TextOverflow.Ellipsis,
         )
         HeroIconButton(GramsIcons.Grid, "Select all", onSelectAll, variant = ButtonVariant.Light)
-        if (canRemove) HeroIconButton(GramsIcons.Trash, "Remove from cloud", onRemove, variant = ButtonVariant.Light)
+        if (canRemove) HeroIconButton(GramsIcons.Trash, "Delete selected photos", onRemove, variant = ButtonVariant.Light)
         if (canDownload) {
             Spacer(Modifier.width(4.dp))
             HeroButton("Download", onDownload, size = ButtonSize.Sm, icon = GramsIcons.Download, shape = GramsShapes.pill)
@@ -542,3 +525,4 @@ private fun EmptyLibrary(filtered: Boolean, settings: AppSettings, onOpenSync: (
         HeroButton("Open sync", onOpenSync, variant = ButtonVariant.Bordered, icon = GramsIcons.Sync)
     }
 }
+

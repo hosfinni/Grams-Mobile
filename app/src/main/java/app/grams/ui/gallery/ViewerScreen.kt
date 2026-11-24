@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.grams.data.db.CloudItemEntity
 import app.grams.data.db.GalleryRow
 import app.grams.data.db.GalleryStatus
-import app.grams.data.settings.AppSettings
 import app.grams.media.CloudThumb
 import app.grams.media.LocalThumb
 import app.grams.sync.TransferDirection
@@ -68,28 +68,28 @@ import app.grams.ui.common.Format
 import app.grams.ui.common.LocalToast
 import app.grams.ui.components.ButtonVariant
 import app.grams.ui.components.HeroButton
-import app.grams.ui.components.HeroDialog
 import app.grams.ui.components.HeroIconButton
 import app.grams.ui.components.HeroProgressBar
 import app.grams.ui.components.StatusChip
 import app.grams.ui.components.ChipTone
-import app.grams.ui.halftone.halftoneImage
 import app.grams.ui.theme.Grams
 import app.grams.ui.theme.GramsIcons
 import app.grams.ui.theme.GramsShapes
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.CancellationException
+import java.io.File
 
 @Composable
-fun ViewerScreen(vm: GalleryViewModel, settings: AppSettings, startIndex: Int, onClose: () -> Unit) {
+fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
     val content by vm.content.collectAsStateWithLifecycle()
+    val deleting by vm.deleting.collectAsStateWithLifecycle()
     val rows = content.rows
     val toast = LocalToast.current
     val context = LocalContext.current
     var chrome by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf(false) }
-    var confirmRemove by remember { mutableStateOf<String?>(null) }
 
     BackHandler {
         if (info) info = false else onClose()
@@ -115,7 +115,7 @@ fun ViewerScreen(vm: GalleryViewModel, settings: AppSettings, startIndex: Int, o
             val row = rows.getOrNull(page) ?: return@HorizontalPager
             ViewerPage(
                 row = row,
-                halftonePreview = settings.halftonePreviews,
+                active = page == pager.settledPage && !deleting,
                 onTap = { chrome = !chrome },
                 onZoomChange = { if (page == pager.currentPage) zoomed = it },
             )
@@ -150,7 +150,7 @@ fun ViewerScreen(vm: GalleryViewModel, settings: AppSettings, startIndex: Int, o
                         toast.show("Downloading original", GramsIcons.CloudDownload)
                     }
                 },
-                onRemove = { confirmRemove = current.cloudId },
+                onRemove = { vm.requestDeletion(listOf(current)) },
             )
         }
 
@@ -164,23 +164,10 @@ fun ViewerScreen(vm: GalleryViewModel, settings: AppSettings, startIndex: Int, o
         }
     }
 
-    confirmRemove?.let { id ->
-        HeroDialog(
-            title = "Remove from cloud?",
-            message = "This deletes ${current.name} from your Telegram group and from every device's library. A copy saved on a phone stays there.",
-            confirmText = "Remove",
-            icon = GramsIcons.Trash,
-            onDismiss = { confirmRemove = null },
-            onConfirm = {
-                confirmRemove = null
-                vm.removeFromCloud(listOf(id)) { n -> toast.show(if (n > 0) "Removed from cloud" else "Couldn't remove it", GramsIcons.Trash) }
-            },
-        )
-    }
 }
 
 @Composable
-private fun ViewerPage(row: GalleryRow, halftonePreview: Boolean, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit) {
+private fun ViewerPage(row: GalleryRow, active: Boolean, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit) {
     val c = Grams.colors
     val container = LocalContainer.current
     val context = LocalContext.current
@@ -254,7 +241,7 @@ private fun ViewerPage(row: GalleryRow, halftonePreview: Boolean, onTap: () -> U
             }
             if (row.isVideo) PlayGlyph()
         } else {
-            CloudPreview(row, halftonePreview, zoomModifier)
+            CloudPreview(row, active, zoomModifier)
         }
     }
 }
@@ -272,45 +259,100 @@ private fun PlayGlyph() {
     }
 }
 
-/** A cloud-only item: its preview printed as halftone, with the path to the original. */
+/** Keep the plain thumbnail visible until the verified original has decoded successfully. */
 @Composable
-private fun CloudPreview(row: GalleryRow, halftone: Boolean, zoomModifier: Modifier) {
+private fun CloudPreview(row: GalleryRow, active: Boolean, zoomModifier: Modifier) {
     val container = LocalContainer.current
+    val context = LocalContext.current
     val sync by container.engine.state.collectAsStateWithLifecycle()
     val transfer = sync.transfer?.takeIf { it.direction == TransferDirection.DOWN && it.cloudId == row.cloudId }
+    var original by remember(row.rowKey) { mutableStateOf<File?>(null) }
+    var loaded by remember(row.rowKey) { mutableStateOf(false) }
+    var progress by remember(row.rowKey) { mutableFloatStateOf(0f) }
+    var error by remember(row.rowKey) { mutableStateOf<String?>(null) }
+    var previewFailed by remember(row.rowKey) { mutableStateOf(false) }
+    var attempt by remember(row.rowKey) { mutableIntStateOf(0) }
+
+    LaunchedEffect(row.cloudId, active, attempt) {
+        if (!active || row.isVideo || container.engine.offline) return@LaunchedEffect
+        val id = row.cloudId ?: return@LaunchedEffect
+        error = null
+        try {
+            if (attempt > 0) container.originals.remove(id)
+            val item = container.db.cloud().get(id) ?: kotlin.error("This photo is no longer available")
+            check(item.deletedAt == null) { "This photo was deleted" }
+            original = container.originals.get(item) { progress = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Couldn't download the original"
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        val fileId = row.thumbFileId
-        val uniqueId = row.thumbUniqueId
         Box(zoomModifier, contentAlignment = Alignment.Center) {
-            if (fileId != null && uniqueId != null) {
+            val fileId = row.thumbFileId
+            val uniqueId = row.thumbUniqueId
+            if (fileId != null && uniqueId != null && !previewFailed) {
                 AsyncImage(
                     model = CloudThumb(fileId, uniqueId),
                     contentDescription = row.name,
                     imageLoader = container.imageLoader,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .halftoneImage(enabled = halftone, ink = Color.White, paper = Color.Black, cell = 3.5.dp, invert = true),
+                    onError = { previewFailed = true },
+                    modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                Icon(GramsIcons.Cloud, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(48.dp))
+            } else if (!loaded) {
+                Icon(GramsIcons.Cloud, "Preview unavailable", tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(48.dp))
+            }
+            original?.let { file ->
+                AsyncImage(
+                    model = remember(file, attempt) {
+                        ImageRequest.Builder(context).data(file).size(2880).crossfade(true).build()
+                    },
+                    contentDescription = row.name,
+                    imageLoader = container.imageLoader,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true },
+                    onError = { error = "Couldn't open this picture. Try downloading it again." },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
-        Column(
-            Modifier
-                .align(Alignment.Center)
-                .padding(top = 220.dp)
-                .padding(horizontal = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            when {
-                transfer != null -> {
-                    StatusChip("Downloading · ${(transfer.fraction * 100).toInt()}%", tone = ChipTone.Solid, pulsing = true)
-                    Spacer(Modifier.height(12.dp))
-                    HeroProgressBar(transfer.fraction, Modifier.width(200.dp), height = 6.dp)
+        if (active && (!loaded || row.isVideo)) {
+            Column(
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 90.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), GramsShapes.medium).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                when {
+                    error != null -> {
+                        Text(error.orEmpty(), style = Grams.type.small, color = Color.White)
+                        Spacer(Modifier.height(8.dp))
+                        ViewerPill("Retry", GramsIcons.CloudDownload, {
+                            original = null
+                            loaded = false
+                            progress = 0f
+                            attempt++
+                        }, solid = true)
+                    }
+                    !row.isVideo -> {
+                        Text(
+                            if (progress >= 1f) "Opening original…" else "Downloading original · ${(progress * 100).toInt()}%",
+                            style = Grams.type.small, color = Color.White,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        HeroProgressBar(progress, Modifier.fillMaxWidth(), height = 6.dp)
+                    }
+                    transfer != null -> {
+                        Text("Downloading · ${(transfer.fraction * 100).toInt()}%", style = Grams.type.small, color = Color.White)
+                        Spacer(Modifier.height(8.dp))
+                        HeroProgressBar(transfer.fraction, Modifier.fillMaxWidth(), height = 6.dp)
+                    }
+                    row.downloadRequested -> StatusChip("Queued for download", tone = ChipTone.Solid)
+                    else -> StatusChip("Preview · download to play", tone = ChipTone.Solid)
                 }
-                row.downloadRequested -> StatusChip("Queued for download", tone = ChipTone.Solid)
-                else -> StatusChip("Preview · original in cloud", tone = ChipTone.Solid)
             }
         }
     }
@@ -376,9 +418,7 @@ private fun ViewerActions(
                 enabled = !row.downloadRequested,
             )
         }
-        if (row.cloudId != null) {
-            HeroIconButton(GramsIcons.Trash, "Remove from cloud", onRemove, container = dim, tint = Color.White, size = 44.dp)
-        }
+        HeroIconButton(GramsIcons.Trash, "Delete photo", onRemove, container = dim, tint = Color.White, size = 44.dp)
     }
 }
 
@@ -482,3 +522,4 @@ private fun open(context: android.content.Context, uri: Uri, mime: String, onFai
         onFail()
     }
 }
+

@@ -34,7 +34,10 @@ library.
     browse.
   - *Originals*: every original is downloaded into `Pictures/Grams` automatically. Each one is verified
     against the uploader's SHA-256 before it's published to the gallery.
-  - Any single item can be downloaded on demand from the viewer, or many at once with multi-select.
+  - Opening a cloud photo shows its plain preview immediately, downloads the original with a bottom
+    progress bar, then replaces the preview after decoding. Viewing uses a bounded temporary cache;
+    use Download original to save it to the phone gallery. Failed downloads keep the preview and offer Retry.
+  - Any single item can be saved on demand from the viewer, or many at once with multi-select.
 - **Big files.** The official Bot API only lets bots download files up to 20 MB, so anything larger is split
   into 19 MB parts and reassembled on download. With a self-hosted
   [telegram-bot-api](https://github.com/tdlib/telegram-bot-api) server, files up to 2 GB are sent whole.
@@ -97,8 +100,11 @@ For reliable background uploads, set Grams' battery usage to *Unrestricted* (Syn
 - The official Bot API caps uploads at 50 MB per request and downloads at 20 MB per file, hence the 19 MB parts.
   Parts of a split video show up in the group as `name.mp4.001`, `.002`, and so on. Use a self-hosted Bot API
   server to send big videos whole.
-- Removing an item from the cloud deletes its messages where Telegram allows it and always removes it from the
-  library index. Copies already saved on phones are never touched.
+- Trash deletes the selected files from this phone (after Android confirms) and their Telegram file
+  messages. Other phones keep copies already saved there. A cloud entry is removed only after every
+  file message is confirmed gone; failures are shown instead of silently hiding the photo. Telegram
+  bots cannot delete messages older than 48 hours: delete those file messages in Telegram, then retry
+  trash in Grams to update the library index. Canceling Android confirmation keeps cloud copies.
 
 ## Privacy and security
 
@@ -118,7 +124,9 @@ Requirements: JDK 17 and the Android SDK (compile SDK 36). Then run:
 ./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
 ```
 
-CI also boots a Pixel emulator, walks through every screen using the debug build's demo mode
+Each setup step has expandable instructions, including permission choices and troubleshooting.
+
+CI also boots Pixel emulators on Android 13 (API 33) and Android 14 (API 34), walks through every screen using the debug build's demo mode
 (`.github/scripts/smoke.sh`), fails the run if the app crashes, and prints compact screenshots into the log.
 
 Both build types are signed with the development key in `app/grams-dev.keystore`, so every CI build installs
@@ -150,3 +158,4 @@ publish if the tag doesn't match `versionName`, so a release never ships under t
 
 Fonts: [Archivo](https://github.com/Omnibus-Type/Archivo), [Geist and Geist Mono](https://github.com/vercel/geist-font),
 all under the SIL Open Font License (see `licenses/`). Icons are drawn in the style of [Lucide](https://lucide.dev).
+

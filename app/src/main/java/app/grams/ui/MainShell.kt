@@ -51,6 +51,7 @@ import app.grams.AppContainer
 import app.grams.data.settings.AppSettings
 import app.grams.sync.SyncTrigger
 import app.grams.ui.components.pressScale
+import app.grams.ui.gallery.PhotoDeletionHost
 import app.grams.ui.gallery.GalleryScreen
 import app.grams.ui.gallery.GalleryViewModel
 import app.grams.ui.gallery.ViewerScreen
@@ -133,8 +134,9 @@ fun MainShell(settings: AppSettings, initialTab: Int = 0) {
             enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
             exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.97f),
         ) {
-            ViewerScreen(gallery, settings, startIndex = lastViewerIndex, onClose = { viewerIndex = null })
+            ViewerScreen(gallery, startIndex = lastViewerIndex, onClose = { viewerIndex = null })
         }
+        PhotoDeletionHost(gallery)
     }
 }
 
@@ -187,3 +189,4 @@ private fun FloatingNav(selected: Int, onSelect: (Int) -> Unit, syncing: Boolean
         }
     }
 }
+

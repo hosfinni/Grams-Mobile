@@ -105,14 +105,15 @@ interface CloudDao {
             c.name AS name, c.mime AS mime, c.size AS size, c.takenAt AS takenAt, c.durationMs AS durationMs,
             c.width AS width, c.height AS height, c.thumbFileId AS thumbFileId, c.thumbUniqueId AS thumbUniqueId,
             CASE WHEN l.uri IS NULL THEN 'CLOUD' ELSE 'SYNCED' END AS status,
-            c.downloadRequested AS downloadRequested
+            c.downloadRequested AS downloadRequested,
+            (c.localMediaId IS NOT NULL OR c.skipAutoDownload) AS wasOnDevice
         FROM cloud_items c LEFT JOIN local_media l ON l.mediaId = c.localMediaId
         WHERE c.deletedAt IS NULL
         UNION ALL
         SELECT 'l' || l.mediaId AS rowKey, NULL AS cloudId, l.mediaId AS mediaId, l.uri AS localUri,
             l.displayName AS name, l.mimeType AS mime, l.size AS size, l.dateTaken AS takenAt, l.durationMs AS durationMs,
             l.width AS width, l.height AS height, NULL AS thumbFileId, NULL AS thumbUniqueId,
-            l.state AS status, 0 AS downloadRequested
+            l.state AS status, 0 AS downloadRequested, 1 AS wasOnDevice
         FROM local_media l
         WHERE l.origin = 'DEVICE' AND l.state IN ('PENDING', 'UPLOADING', 'FAILED')
         ORDER BY takenAt DESC
@@ -134,7 +135,7 @@ interface CloudDao {
     @Query("UPDATE cloud_items SET localMediaId = :mediaId, downloadRequested = 0 WHERE id = :id")
     suspend fun setLocal(id: String, mediaId: Long?)
 
-    @Query("UPDATE cloud_items SET localMediaId = NULL, skipAutoDownload = 1 WHERE localMediaId IN (:mediaIds)")
+    @Query("UPDATE cloud_items SET localMediaId = NULL, skipAutoDownload = 1, downloadRequested = 0 WHERE localMediaId IN (:mediaIds)")
     suspend fun clearLocal(mediaIds: List<Long>)
 
     @Query("UPDATE cloud_items SET downloadRequested = 1 WHERE id IN (:ids) AND localMediaId IS NULL")
@@ -201,3 +202,4 @@ interface LogDao {
     @Query("DELETE FROM sync_log")
     suspend fun clear()
 }
+

@@ -57,16 +57,28 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
-    needs: build
+    # Each emulator builds its own debug APK so artifact quota cannot block validation.
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-java@v4
         with:
-          name: grams-apk
-          path: apk
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK for emulator
+        run: |
+          ./gradlew --no-daemon assembleDebug
+          mkdir -p apk/debug
+          cp app/build/outputs/apk/debug/*.apk apk/debug/
 
       # The emulator wants 1.2x its data partition free on disk, and hosted runners have shrunk
       # to just under that (7.35 GB free, 7.37 GB needed). Drop toolchains this job never uses.
@@ -95,7 +107,7 @@ jobs:
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -105,9 +117,10 @@ jobs:
 
       - name: Upload screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
+          name: screenshots-api-${{ matrix.api }}
           path: screens
           if-no-files-found: ignore
 
@@ -145,3 +158,4 @@ jobs:
           mkdir dist
           cp "$(ls apk/release/*.apk | head -1)" "dist/grams-$VERSION.apk"
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Grams $VERSION" --generate-notes
+
