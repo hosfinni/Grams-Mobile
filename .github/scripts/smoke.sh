@@ -102,7 +102,7 @@ python3 .github/scripts/ui.py tap "$PHOTO" || exit 1
 python3 .github/scripts/ui.py tap "Delete photo" || exit 1
 python3 .github/scripts/ui.py tap "Delete" || exit 1
 python3 .github/scripts/ui.py contains "Allow Grams" || exit 1
-adb shell input keyevent KEYCODE_BACK
+python3 .github/scripts/ui.py tap "Deny" || exit 1
 python3 .github/scripts/ui.py contains "Deletion canceled" || exit 1
 adb shell test -f "/sdcard/DCIM/Camera/$PHOTO" || exit 1
 python3 .github/scripts/ui.py tap "OK" || exit 1
