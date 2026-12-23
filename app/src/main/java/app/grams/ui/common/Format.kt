@@ -29,11 +29,6 @@ object Format {
         return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(epochMs))
     }
 
-    fun monthKey(epochMs: Long): Int {
-        val cal = Calendar.getInstance().apply { timeInMillis = epochMs }
-        return cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
-    }
-
     fun dateTime(epochMs: Long): String =
         SimpleDateFormat("EEE, MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date(epochMs))
 

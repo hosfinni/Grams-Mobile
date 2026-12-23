@@ -41,6 +41,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.grams.data.db.PhotoFolder
 import app.grams.data.db.GalleryRow
 import app.grams.data.db.GalleryStatus
 import app.grams.data.db.LocalState
@@ -90,13 +92,15 @@ import coil3.compose.AsyncImage
 fun GalleryScreen(
     vm: GalleryViewModel,
     settings: AppSettings,
+    content: GalleryContent,
+    folder: PhotoFolder?,
+    onFolder: (PhotoFolder?) -> Unit,
     onOpen: (Int) -> Unit,
     onOpenSync: () -> Unit,
 ) {
-    val content by vm.content.collectAsStateWithLifecycle()
+    var showFolders by remember { mutableStateOf(false) }
     val filter by vm.filter.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
-    val stats by vm.stats.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val sync by vm.syncState.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
@@ -106,7 +110,14 @@ fun GalleryScreen(
     val gridState = rememberLazyGridState()
     val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
     val selecting = selection.isNotEmpty()
+    val selectedRows = remember(content.rows, selection) {
+        if (selection.isEmpty()) emptyList() else content.rows.filter { it.rowKey in selection }
+    }
 
+    BackHandler(enabled = !selecting && folder != null) { onFolder(null) }
+    if (showFolders) {
+        FolderDialog(vm, folder, selectedRows, onFolder) { showFolders = false }
+    }
     BackHandler(enabled = selecting) { vm.clearSelection() }
 
     val pullState = rememberPullToRefreshState()
@@ -136,7 +147,10 @@ fun GalleryScreen(
             ) {
                 item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
                     GalleryHero(
-                        stats = stats,
+                        folder = folder,
+                        content = content,
+                        onFolders = { if (folder == null) showFolders = true else onFolder(null) },
+                        onManage = { showFolders = true },
                         queue = queue,
                         sync = sync,
                         filter = filter,
@@ -147,6 +161,7 @@ fun GalleryScreen(
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
                         EmptyLibrary(
                             filtered = content.totalUnfiltered > 0,
+                            inFolder = folder != null,
                             settings = settings,
                             onOpenSync = onOpenSync,
                         )
@@ -170,6 +185,7 @@ fun GalleryScreen(
                             onClick = {
                                 if (selecting) vm.toggleSelection(entry.row.rowKey) else onOpen(entry.index)
                             },
+                            onLocalError = { vm.checkLocalCopy(entry.row) },
                             onLongClick = { vm.toggleSelection(entry.row.rowKey) },
                         )
                     }
@@ -183,7 +199,7 @@ fun GalleryScreen(
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            CompactBar(count = content.rows.size, sync = sync, queue = queue)
+            CompactBar(title = folder?.name ?: "Library", count = content.rows.size, sync = sync, queue = queue)
         }
 
         AnimatedVisibility(
@@ -192,15 +208,15 @@ fun GalleryScreen(
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            val selectedRows = content.rows.filter { it.rowKey in selection }
             SelectionBar(
                 count = selection.size,
                 canDownload = selectedRows.any { it.status == GalleryStatus.CLOUD },
                 canRemove = selectedRows.isNotEmpty(),
                 onClose = vm::clearSelection,
-                onSelectAll = vm::selectAll,
+                onSelectAll = { vm.selectAll(content.rows) },
+                onMove = { showFolders = true },
                 onDownload = {
-                    val n = vm.downloadSelected()
+                    val n = vm.downloadSelected(content.rows)
                     toast.show("Downloading ${Format.plural(n, "original")}", GramsIcons.CloudDownload)
                 },
                 onRemove = { vm.requestDeletion(selectedRows) },
@@ -228,7 +244,10 @@ internal fun syncHeadline(sync: SyncState, queue: QueueCounts): Pair<String, Boo
 
 @Composable
 private fun GalleryHero(
-    stats: app.grams.data.db.CloudStats,
+    folder: PhotoFolder?,
+    content: GalleryContent,
+    onFolders: () -> Unit,
+    onManage: () -> Unit,
     queue: QueueCounts,
     sync: SyncState,
     filter: GalleryFilter,
@@ -264,20 +283,27 @@ private fun GalleryHero(
         ) {
             StatusChip(status, pulsing = active, modifier = Modifier.background(c.background, GramsShapes.pill))
             Spacer(Modifier.height(64.dp))
-            Text("Library", style = Grams.type.hero, color = c.foreground)
+            Text(folder?.name ?: "Library", style = if (folder == null) Grams.type.hero else Grams.type.headline,
+                color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
-            val photos = stats.items - stats.videos
-            Text(
-                buildString {
-                    append(Format.plural(photos, "photo"))
-                    append(" · ")
-                    append(Format.plural(stats.videos, "video"))
-                    if (stats.bytes > 0) append(" · ${Format.bytes(stats.bytes)}")
-                },
-                style = Grams.type.body,
-                color = c.muted,
-                modifier = Modifier.background(c.background.copy(alpha = 0.7f), GramsShapes.small),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeroButton(
+                    if (folder == null) "Folders" else "Library", onFolders,
+                    variant = ButtonVariant.Flat, size = ButtonSize.Sm,
+                    icon = if (folder == null) GramsIcons.Folder else GramsIcons.Back,
+                )
+                Text(
+                    buildString {
+                        append(Format.plural(content.totalUnfiltered - content.videos, "photo"))
+                        append(" · ")
+                        append(Format.plural(content.videos, "video"))
+                        if (content.bytes > 0) append(" · ${Format.bytes(content.bytes)}")
+                    },
+                    modifier = Modifier.weight(1f).background(c.background.copy(alpha = 0.7f), GramsShapes.small),
+                    style = Grams.type.small, color = c.muted,
+                )
+                if (folder != null) HeroIconButton(GramsIcons.More, "Manage folders", onManage)
+            }
             Spacer(Modifier.height(22.dp))
             HeroTabs(
                 options = GalleryFilter.entries.map { it.label },
@@ -309,13 +335,25 @@ private fun GalleryTile(
     selecting: Boolean,
     progress: Float?,
     onClick: () -> Unit,
+    onLocalError: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val c = Grams.colors
-    val loader = LocalContainer.current.imageLoader
+    val container = LocalContainer.current
+    val loader = container.imageLoader
     val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "selectScale")
-    var localFailed by remember(row.rowKey) { mutableStateOf(false) }
-    val model: Any? = remember(row.rowKey, row.localUri, localFailed) { thumbnailModel(row, localFailed) }
+    var localFailed by remember(row.rowKey, row.localUri) { mutableStateOf(false) }
+    var cloudFailed by remember(row.thumbFileId, row.thumbUniqueId) { mutableStateOf(false) }
+    var fallbackFailed by remember(row.rowKey, row.localUri) { mutableStateOf(false) }
+    if (fallbackFailed) {
+        LaunchedEffect(row.cloudId) {
+            container.previews.newPreviews.collect { if (it == row.cloudId) fallbackFailed = false }
+        }
+    }
+    val model: Any? = remember(row, localFailed, cloudFailed, fallbackFailed) {
+        thumbnailModel(row, localFailed)?.takeUnless { cloudFailed && it is CloudThumb }
+            ?: row.cloudId?.takeUnless { fallbackFailed }?.let { container.previews.fallback(it) }
+    }
 
     Box(
         Modifier
@@ -340,7 +378,16 @@ private fun GalleryTile(
                     imageLoader = loader,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    onError = { if (row.localUri != null && row.thumbFileId != null) localFailed = true },
+                    onError = {
+                        if (model is LocalThumb && row.isInCloud) {
+                            localFailed = true
+                            onLocalError()
+                        } else if (model is CloudThumb) {
+                            cloudFailed = true
+                        } else if (model is java.io.File) {
+                            fallbackFailed = true
+                        }
+                    },
                 )
             } else {
                 Box(
@@ -433,7 +480,7 @@ private fun StatusBadge(row: GalleryRow, progress: Float?, modifier: Modifier) {
 }
 
 @Composable
-private fun CompactBar(count: Int, sync: SyncState, queue: QueueCounts) {
+private fun CompactBar(title: String, count: Int, sync: SyncState, queue: QueueCounts) {
     val c = Grams.colors
     val (status, active) = syncHeadline(sync, queue)
     Row(
@@ -444,7 +491,7 @@ private fun CompactBar(count: Int, sync: SyncState, queue: QueueCounts) {
             .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Library", style = Grams.type.title, color = c.foreground)
+        Text(title, style = Grams.type.title, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Spacer(Modifier.width(8.dp))
         Text(Format.count(count), style = Grams.type.mono, color = c.muted)
         Spacer(Modifier.width(12.dp))
@@ -459,6 +506,7 @@ private fun SelectionBar(
     canRemove: Boolean,
     onClose: () -> Unit,
     onSelectAll: () -> Unit,
+    onMove: () -> Unit,
     onDownload: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -483,16 +531,17 @@ private fun SelectionBar(
             overflow = TextOverflow.Ellipsis,
         )
         HeroIconButton(GramsIcons.Grid, "Select all", onSelectAll, variant = ButtonVariant.Light)
+        if (canRemove) HeroIconButton(GramsIcons.Folder, "Move to folder", onMove, variant = ButtonVariant.Light)
         if (canRemove) HeroIconButton(GramsIcons.Trash, "Delete selected photos", onRemove, variant = ButtonVariant.Light)
         if (canDownload) {
             Spacer(Modifier.width(4.dp))
-            HeroButton("Download", onDownload, size = ButtonSize.Sm, icon = GramsIcons.Download, shape = GramsShapes.pill)
+            HeroIconButton(GramsIcons.Download, "Download", onDownload)
         }
     }
 }
 
 @Composable
-private fun EmptyLibrary(filtered: Boolean, settings: AppSettings, onOpenSync: () -> Unit) {
+private fun EmptyLibrary(filtered: Boolean, inFolder: Boolean, settings: AppSettings, onOpenSync: () -> Unit) {
     val c = Grams.colors
     Column(
         Modifier
@@ -507,6 +556,12 @@ private fun EmptyLibrary(filtered: Boolean, settings: AppSettings, onOpenSync: (
             Text("Nothing in this view", style = Grams.type.title, color = c.foreground)
             Spacer(Modifier.height(6.dp))
             Text("Try another filter.", style = Grams.type.body, color = c.muted)
+            return@Column
+        }
+        if (inFolder) {
+            Text("This folder is empty", style = Grams.type.title, color = c.foreground)
+            Text("Long-press a photo in Library and tap the folder icon to move it here.",
+                style = Grams.type.body, color = c.muted)
             return@Column
         }
         Text("Your library is empty", style = Grams.type.headline, color = c.foreground)

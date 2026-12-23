@@ -38,6 +38,19 @@ library.
     progress bar, then replaces the preview after decoding. Viewing uses a bounded temporary cache;
     use Download original to save it to the phone gallery. Failed downloads keep the preview and offer Retry.
   - Any single item can be saved on demand from the viewer, or many at once with multi-select.
+  - If you delete a backed-up file in another gallery app, Grams keeps the cloud entry and skips
+    automatic restoration. Open it to view the original, or choose **Download original** to restore
+    it. The trash button **inside Grams** asks to delete both phone and Telegram copies.
+- **Folders.** In **Library → Folders → New folder**, enter a name and optionally turn on **Require
+  unlock**. Long-press photos, tap the folder icon, and pick a destination. To move photos back,
+  select them inside the folder and choose **Library**. A photo belongs to one folder at a time.
+  - Locked folders use Android's strong biometric or device PIN, pattern or password. Anyone who can
+    unlock the device this way can open them. Leaving the folder, switching tabs or backgrounding
+    Grams closes the folder. Folder names remain visible.
+  - Organization and locking apply to this installation. The lock controls access in the Grams UI.
+    It does not encrypt files or hide originals in Telegram, other apps or other devices. Backups
+    continue, and saving an original makes it available to other gallery apps. Disconnecting,
+    clearing app data or uninstalling removes these local assignments and locks.
 - **Big files.** The official Bot API only lets bots download files up to 20 MB, so anything larger is split
   into 19 MB parts and reassembled on download. With a self-hosted
   [telegram-bot-api](https://github.com/tdlib/telegram-bot-api) server, files up to 2 GB are sent whole.

@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,15 +68,18 @@ import app.grams.ui.components.StatusChip
 import app.grams.ui.components.SwitchRow
 import app.grams.ui.components.ValueText
 import app.grams.ui.components.heroSurface
+import app.grams.ui.gallery.authenticate
 import app.grams.ui.halftone.HalftoneField
 import app.grams.ui.halftone.halftone
 import app.grams.ui.theme.Grams
 import app.grams.ui.theme.GramsIcons
 import app.grams.ui.theme.GramsShapes
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(settings: AppSettings) {
     val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
     val vm: SettingsViewModel = viewModel { SettingsViewModel(container) }
     val stats by vm.stats.collectAsStateWithLifecycle()
     val cache by vm.cache.collectAsStateWithLifecycle()
@@ -310,13 +314,21 @@ fun SettingsScreen(settings: AppSettings) {
     if (confirmDisconnect) {
         HeroDialog(
             title = "Disconnect this phone?",
-            message = "Grams forgets the bot token and stops syncing on this phone. Nothing is deleted from Telegram or from your gallery.",
+            message = "Grams forgets the bot token, folders and folder locks on this phone. Photos remain in Telegram and your phone gallery. If you reconnect, they will appear in Library.",
             confirmText = "Disconnect",
             icon = GramsIcons.LogOut,
             onDismiss = { confirmDisconnect = false },
             onConfirm = {
                 confirmDisconnect = false
-                vm.disconnect { toast.show("Disconnected", GramsIcons.LogOut) }
+                scope.launch {
+                    if (container.db.folders().hasLockedFolders()) {
+                        authenticate(context, "Disconnect and forget folder locks")?.let {
+                            toast.show(it, GramsIcons.Alert)
+                            return@launch
+                        }
+                    }
+                    vm.disconnect { toast.show("Disconnected", GramsIcons.LogOut) }
+                }
             },
         )
     }

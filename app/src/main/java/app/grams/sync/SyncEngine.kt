@@ -41,7 +41,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.DigestOutputStream
 import java.security.MessageDigest
@@ -202,7 +201,9 @@ class SyncEngine(
             phase(SyncPhase.SCANNING, "Looking for new photos")
             val full = s.lastFullScan == 0L || (trigger.isUserVisible && now - s.lastFullScan > FULL_SCAN_INTERVAL_MS) ||
                 trigger == SyncTrigger.PERIODIC && now - s.lastFullScan > FULL_SCAN_INTERVAL_MS
-            scan(s, full)
+            scan(s, full, checkDeletions = trigger.isUserVisible)
+        } else if (trigger.isUserVisible && access.hasFullAccess) {
+            reconcileMissing()
         }
 
         val block = conditions.blockReason(s)
@@ -233,7 +234,7 @@ class SyncEngine(
 
     // region Scanning
 
-    private suspend fun scan(s: AppSettings, full: Boolean) {
+    private suspend fun scan(s: AppSettings, full: Boolean, checkDeletions: Boolean = false) {
         val version = scanner.version()
         val since = if (!full && version == s.mediaStoreVersion) s.lastGeneration else 0L
         val rows = scanner.changedSince(since)
@@ -257,10 +258,14 @@ class SyncEngine(
                 }
             }
             if (upserts.isNotEmpty()) {
-                db.local().upsertAll(upserts)
-                log.info(if (upserts.size == 1) "New: ${upserts[0].displayName}" else "Found ${upserts.size} new items")
+                db.withTransaction {
+                    upserts.filter { existing[it.mediaId]?.sha256 != null && it.replacesCloudId == null }
+                        .map { it.mediaId }.chunked(500).forEach { db.local().preservePendingFolders(it) }
+                    db.local().upsertAll(upserts)
+                }
+                log.info("Found ${upserts.size} new item(s)")
             }
-            drops.chunked(500).forEach { db.local().deleteIds(it) }
+            drops.chunked(500).forEach { db.local().dropFromQueue(it) }
         }
         val newGeneration = max(since, rows.maxOfOrNull { it.generation } ?: since)
         settings.edit {
@@ -268,29 +273,46 @@ class SyncEngine(
             it[Keys.LAST_GENERATION] = newGeneration
         }
 
-        if (since == 0L) reconcile(filter)
+        // Deleted rows never appear in a GENERATION_MODIFIED query. Compare IDs on
+        // foreground/manual passes too, without loading metadata for every photo again.
+        if ((since == 0L || checkDeletions) && MediaAccess.state(context).hasFullAccess) reconcileMissing()
+        if (since == 0L) {
+            val dropped = db.local().queued().filterNot { filter.accepts(it.mimeType, it.relativePath, it.dateTaken) }
+            dropped.chunked(500).forEach { batch -> db.local().dropFromQueue(batch.map { it.mediaId }) }
+            settings.set(Keys.LAST_FULL_SCAN, System.currentTimeMillis())
+        }
     }
 
-    /** Forgets items that left the gallery and queue entries that no longer match the filter. */
-    private suspend fun reconcile(filter: ScanFilter) {
-        val present = scanner.allIds()
+    private suspend fun reconcileMissing() {
+        val present = scanner.allIds() ?: return
         val known = db.local().allIds()
-        // An empty answer while we know about many files is far more likely a MediaStore hiccup
-        // (or revoked access) than the user wiping their gallery; don't forget everything over it.
         if (present.isEmpty() && known.size > 10) return
-        val gone = known.filter { it !in present }
-        if (gone.isNotEmpty()) {
-            val rows = gone.chunked(500).flatMap { db.local().getByIds(it) }
-                .filter { it.state != LocalState.DOWNLOADING }
-                .map { it.mediaId }
-            rows.chunked(500).forEach {
-                db.cloud().clearLocal(it)
-                db.local().deleteIds(it)
+        known.filterNot { it in present }.chunked(500).forEach { batch ->
+            db.withTransaction {
+                val gone = db.local().getByIds(batch).filterNot { it.state == LocalState.DOWNLOADING }
+                    .map { it.mediaId }
+                forgetLocal(gone)
             }
         }
-        val dropped = db.local().queued().filterNot { filter.accepts(it.mimeType, it.relativePath, it.dateTaken) }
-        dropped.chunked(500).forEach { batch -> db.local().deleteIds(batch.map { it.mediaId }) }
-        settings.set(Keys.LAST_FULL_SCAN, System.currentTimeMillis())
+    }
+
+    /** Also used by the viewer when sync is paused or the phone is offline. */
+    suspend fun checkLocalCopy(row: GalleryRow) {
+        val id = row.mediaId ?: return
+        val uri = row.localUri ?: return
+        if (row.cloudId == null || !scanner.confirmedMissing(Uri.parse(uri), row.isVideo)) return
+        db.withTransaction {
+            val current = db.local().get(id) ?: return@withTransaction
+            if (current.state == LocalState.SYNCED && current.cloudId == row.cloudId && current.uri == uri) {
+                forgetLocal(listOf(id))
+            }
+        }
+    }
+
+    private suspend fun forgetLocal(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        db.cloud().clearLocal(ids)
+        db.local().deleteIds(ids)
     }
 
     private fun MediaRow.toEntity(replaces: String? = null) = LocalMediaEntity(
@@ -434,8 +456,11 @@ class SyncEngine(
             }
 
             val parts = db.parts().forSha(sha).filter { it.count == count }.sortedBy { it.idx }
-            check(parts.size == count) { "Missing parts for ${item.displayName}" }
+            check(parts.size == count) { "Missing upload parts" }
             val first = parts.first()
+            if (thumbnail != null) {
+                previews.rememberUpload(sha, first.thumbUniqueId.takeIf { first.thumbFileId != null }, thumbnail)
+            }
             val now = System.currentTimeMillis()
             val entity = CloudItemEntity(
                 id = sha,
@@ -462,26 +487,29 @@ class SyncEngine(
             }
             retireReplaced(item, sha, chatId)
             index.markDirty()
-            log.info("Uploaded ${item.displayName} · ${item.size.formatBytes()}")
+            log.info("Uploaded a file · ${item.size.formatBytes()}")
             return UploadResult.UPLOADED
         } catch (e: CancellationException) {
             db.local().setState(item.mediaId, LocalState.PENDING)
             throw e
-        } catch (e: FileNotFoundException) {
-            db.local().deleteIds(listOf(item.mediaId))
-            log.warn("${item.displayName} was deleted before it could upload")
-            return UploadResult.GONE
         } catch (e: SourceChangedException) {
             db.local().markFailed(item.mediaId, "The file changed while uploading")
             return UploadResult.FAILED
+        } catch (e: IOException) {
+            // Some providers wrap a missing MediaStore row in a plain IOException.
+            if (scanner.confirmedMissing(uri, item.mimeType.startsWith("video/"))) {
+                return discardMissing(item)
+            }
+            db.local().markFailed(item.mediaId, "Couldn't read this file")
+            return UploadResult.FAILED
         } catch (e: SecurityException) {
             db.local().markFailed(item.mediaId, "No permission to read this file")
-            log.error("No permission to read ${item.displayName}")
+            log.error("No permission to read this file")
             return UploadResult.FAILED
         } catch (e: TelegramApiException) {
             if (e.isPermanentForItem) {
                 db.local().markFailed(item.mediaId, e.description)
-                log.error("Couldn't upload ${item.displayName}: ${e.description}")
+                log.error("Couldn't upload file: ${e.description}")
                 return UploadResult.FAILED
             }
             db.local().setState(item.mediaId, LocalState.PENDING)
@@ -492,6 +520,12 @@ class SyncEngine(
         } finally {
             _state.update { it.copy(transfer = null) }
         }
+    }
+
+    private suspend fun discardMissing(item: LocalMediaEntity): UploadResult {
+        db.withTransaction { forgetLocal(listOf(item.mediaId)) }
+        log.warn("A file was deleted before it could upload")
+        return UploadResult.GONE
     }
 
     /** After an edited file is uploaded, the cloud copy of its previous version is removed. */
@@ -509,7 +543,7 @@ class SyncEngine(
                 // Old messages may be past Telegram's deletion window; the index tombstone is what matters.
             }
         }
-        log.info("Replaced the earlier version of ${item.displayName}")
+        log.info("Replaced an earlier version")
     }
 
     private fun caption(item: LocalMediaEntity, s: AppSettings, idx: Int, count: Int): String = buildString {
@@ -563,7 +597,7 @@ class SyncEngine(
             } catch (e: TelegramApiException) {
                 if (e.isSetupBroken || e.isFloodWait || e.code >= 500) throw e
                 skip += item.id
-                log.error("Couldn't download ${item.name}: ${e.description}")
+                log.error("Couldn't download file: ${e.description}")
             } catch (e: IntegrityException) {
                 skip += item.id
                 log.error(e.message ?: "Checksum mismatch")
@@ -631,14 +665,14 @@ class SyncEngine(
             }
             val hex = digest.digest().toHex()
             if (item.id.length == 64 && hex != item.id) {
-                throw IntegrityException("${item.name} arrived corrupted; it will be retried")
+                throw IntegrityException("Download integrity check failed. Will retry.")
             }
             writer.publish(pending.uri, item.takenAt)
             db.withTransaction {
                 db.local().markSynced(pending.id, item.id, item.id)
                 db.cloud().setLocal(item.id, pending.id)
             }
-            log.info("Saved ${item.name} to Pictures/Grams")
+            log.info("Saved a file to Pictures/Grams")
         } catch (e: Throwable) {
             writer.delete(pending.uri)
             db.local().deleteIds(listOf(pending.id))
@@ -725,7 +759,7 @@ class SyncEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures += "${item.name}: ${e.message ?: "Couldn't delete from Telegram"}"
+                failures += "File deletion failed: ${e.message ?: "Couldn't delete from Telegram"}"
             }
         }
         if (removedCloud > 0) {

@@ -21,6 +21,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -241,6 +242,11 @@ class TelegramApi(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
+                // OkHttp writes the multipart body inside execute(). A vanished MediaStore
+                // source is an item error, even when wrapped in another IOException.
+                generateSequence<Throwable>(e) { it.cause }.firstOrNull {
+                    it is FileNotFoundException || it is SourceChangedException
+                }?.let { throw it }
                 if (++attempt < MAX_ATTEMPTS) {
                     delay(backoff(attempt))
                     continue

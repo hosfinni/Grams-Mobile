@@ -30,6 +30,12 @@ class TelegramApiTest {
     }
 
     @Test
+    fun `network error text does not expose the request URL or token`() {
+        val error = TelegramNetworkException(java.io.IOException("https://example.org/bot123:secret/getMe"))
+        assertTrue("secret" !in error.message.orEmpty())
+    }
+
+    @Test
     fun `getMe parses the bot`() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"id":42,"is_bot":true,"first_name":"Grams","username":"grams_bot","extra":1}}"""))
         val me = api.getMe()
@@ -62,6 +68,27 @@ class TelegramApiTest {
         assertTrue(body.contains("name=\"disable_content_type_detection\""))
         assertTrue(body.contains("filename=\"a.jpg\""))
         assertTrue(body.contains("name=\"thumbnail\""))
+    }
+
+    @Test
+    fun `vanished multipart source is not retried as a connection problem`() = runTest {
+        var opens = 0
+        val source = object : UploadSource {
+            override val fileName = "photo.jpg"
+            override val mimeType = "image/jpeg"
+            override val length = 3L
+            override fun open(): java.io.InputStream {
+                opens++
+                throw java.io.IOException(java.io.FileNotFoundException("No item at content://media/1733"))
+            }
+        }
+        try {
+            api.sendDocument(-100, source, "photo", null, true)
+            fail("Expected the source exception")
+        } catch (e: java.io.FileNotFoundException) {
+            assertTrue(e.message.orEmpty().contains("No item"))
+            assertEquals(1, opens)
+        }
     }
 
     @Test

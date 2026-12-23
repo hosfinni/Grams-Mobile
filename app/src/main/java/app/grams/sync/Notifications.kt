@@ -49,7 +49,7 @@ object Notifications {
             .setCategory(Notification.CATEGORY_SERVICE)
         if (transfer != null) {
             val verb = if (transfer.direction == TransferDirection.UP) "Uploading" else "Downloading"
-            builder.setContentTitle("$verb ${transfer.name}")
+            builder.setContentTitle(verb)
                 .setContentText(progressText(state))
                 .setProgress(1000, (transfer.fraction * 1000).toInt(), false)
         } else {
@@ -75,7 +75,7 @@ object Notifications {
                     else -> "Syncing"
                 },
             )
-            .setContentText(transfer?.let { "${it.name} · ${progressText(state)}" } ?: state.message ?: "Checking your library")
+            .setContentText(transfer?.let { progressText(state) } ?: state.message ?: "Checking your library")
             .apply {
                 if (transfer != null) setProgress(1000, (transfer.fraction * 1000).toInt(), false) else setProgress(0, 0, true)
             }

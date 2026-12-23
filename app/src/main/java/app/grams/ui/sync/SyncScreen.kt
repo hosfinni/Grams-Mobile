@@ -357,7 +357,7 @@ private fun StatusCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     when {
-                        transfer != null -> transfer.name
+                        transfer != null -> "${Format.bytes(transfer.bytesDone)} of ${Format.bytes(transfer.bytesTotal)}"
                         state.previewsTotal > 0 -> "${state.previewsDone} of ${state.previewsTotal} previews"
                         else -> state.message ?: if (queue.pending > 0) {
                             "${Format.plural(queue.pending, "item")} waiting"

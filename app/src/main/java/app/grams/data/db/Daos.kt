@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -42,7 +43,27 @@ interface LocalMediaDao {
     suspend fun markFailed(id: Long, error: String, now: Long = System.currentTimeMillis())
 
     @Query("UPDATE local_media SET sha256 = :sha WHERE mediaId = :id")
-    suspend fun setSha(id: Long, sha: String)
+    suspend fun writeSha(id: Long, sha: String)
+
+    // Transfer pending or edited items to their stable content identity in the same
+    // transaction. An existing assignment wins when duplicate files converge.
+    @Query("""
+        INSERT OR IGNORE INTO folder_items (rowKey, folderId)
+        SELECT 'c' || :sha, f.folderId FROM local_media l
+        JOIN folder_items f ON f.rowKey = COALESCE('c' || l.replacesCloudId, 'l' || l.mediaId)
+        WHERE l.mediaId = :id
+    """)
+    suspend fun inheritFolder(id: Long, sha: String)
+
+    @Query("DELETE FROM folder_items WHERE rowKey IN (SELECT 'l' || mediaId FROM local_media WHERE mediaId IN (:ids))")
+    suspend fun forgetPendingFolders(ids: List<Long>)
+
+    @Transaction
+    suspend fun setSha(id: Long, sha: String) {
+        inheritFolder(id, sha)
+        forgetPendingFolders(listOf(id))
+        writeSha(id, sha)
+    }
 
     @Query(
         "UPDATE local_media SET state = 'SYNCED', sha256 = :sha, cloudId = :cloudId, error = NULL, updatedAt = :now WHERE mediaId = :id",
@@ -58,8 +79,30 @@ interface LocalMediaDao {
     @Query("SELECT * FROM local_media WHERE state = 'DOWNLOADING'")
     suspend fun interruptedDownloads(): List<LocalMediaEntity>
 
+    // Keep the folder on a pending file if a filter change removes it from the
+    // upload queue, or an edit invalidates a hash before its upload completes.
+    @Query("""
+        INSERT OR REPLACE INTO folder_items(rowKey, folderId)
+        SELECT 'l' || l.mediaId, f.folderId FROM local_media l JOIN folder_items f
+          ON f.rowKey = COALESCE('c' || l.sha256, 'c' || l.replacesCloudId)
+        WHERE l.mediaId IN (:ids) AND l.state != 'SYNCED'
+    """)
+    suspend fun preservePendingFolders(ids: List<Long>)
+
+    @Transaction
+    suspend fun dropFromQueue(ids: List<Long>) {
+        preservePendingFolders(ids)
+        deleteRows(ids)
+    }
+
     @Query("DELETE FROM local_media WHERE mediaId IN (:ids)")
-    suspend fun deleteIds(ids: List<Long>)
+    suspend fun deleteRows(ids: List<Long>)
+
+    @Transaction
+    suspend fun deleteIds(ids: List<Long>) {
+        forgetPendingFolders(ids)
+        deleteRows(ids)
+    }
 
     @Query("UPDATE local_media SET state = 'PENDING', attempts = 0, error = NULL WHERE state = 'FAILED'")
     suspend fun retryFailed()
@@ -108,18 +151,22 @@ interface CloudDao {
             c.downloadRequested AS downloadRequested,
             (c.localMediaId IS NOT NULL OR c.skipAutoDownload) AS wasOnDevice
         FROM cloud_items c LEFT JOIN local_media l ON l.mediaId = c.localMediaId
-        WHERE c.deletedAt IS NULL
+          AND l.state = 'SYNCED' AND l.cloudId = c.id
+        LEFT JOIN folder_items f ON f.rowKey = 'c' || c.id
+        WHERE c.deletedAt IS NULL AND f.folderId IS :folderId
         UNION ALL
         SELECT 'l' || l.mediaId AS rowKey, NULL AS cloudId, l.mediaId AS mediaId, l.uri AS localUri,
             l.displayName AS name, l.mimeType AS mime, l.size AS size, l.dateTaken AS takenAt, l.durationMs AS durationMs,
             l.width AS width, l.height AS height, NULL AS thumbFileId, NULL AS thumbUniqueId,
             l.state AS status, 0 AS downloadRequested, 1 AS wasOnDevice
         FROM local_media l
+        LEFT JOIN folder_items f ON f.rowKey = COALESCE('c' || l.sha256, 'c' || l.replacesCloudId, 'l' || l.mediaId)
         WHERE l.origin = 'DEVICE' AND l.state IN ('PENDING', 'UPLOADING', 'FAILED')
+          AND f.folderId IS :folderId
         ORDER BY takenAt DESC
         """,
     )
-    fun observeGallery(): Flow<List<GalleryRow>>
+    fun observeGallery(folderId: Long?): Flow<List<GalleryRow>>
 
     @Query(
         """
