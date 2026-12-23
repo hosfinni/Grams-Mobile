@@ -1,6 +1,13 @@
 package app.grams.ui
 
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.lifecycle.compose.LifecycleStartEffect
+import app.grams.data.db.PhotoFolder
+import app.grams.ui.gallery.GalleryContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -83,6 +90,32 @@ fun MainShell(settings: AppSettings, initialTab: Int = 0) {
     val gallery: GalleryViewModel = viewModel { GalleryViewModel(container) }
     val syncState by container.engine.state.collectAsStateWithLifecycle()
 
+    // An unlock belongs only to this composition. Never save it across recreation.
+    var folder by remember { mutableStateOf<PhotoFolder?>(null) }
+    fun showFolder(next: PhotoFolder?) {
+        viewerIndex = null
+        gallery.setFilter(app.grams.ui.gallery.GalleryFilter.ALL)
+        gallery.dismissDeletion()
+        folder = next
+    }
+    fun navigate(next: Int) {
+        if (next != 0) showFolder(null)
+        tab = next
+    }
+    if (folder?.locked == true) {
+        val window = LocalActivity.current?.window
+        DisposableEffect(window) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        }
+        val opened = folder
+        LifecycleStartEffect(opened) {
+            onStopOrDispose {
+                if (folder == opened) showFolder(null)
+            }
+        }
+    }
+
     // Coming to the foreground: make sure instant upload is alive and catch up with the cloud.
     LifecycleResumeEffect(Unit) {
         container.scheduler.ensureScheduled(settings)
@@ -92,52 +125,63 @@ fun MainShell(settings: AppSettings, initialTab: Int = 0) {
 
     BackHandler(enabled = viewerIndex == null && tab != 0) { tab = 0 }
 
-    Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = tab,
-            transitionSpec = {
-                (fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith fadeOut(tween(120))
-            },
-            label = "tab",
-        ) { page ->
-            when (page) {
-                0 -> GalleryScreen(
-                    gallery,
-                    settings,
-                    onOpen = {
-                        lastViewerIndex = it
-                        viewerIndex = it
-                    },
-                    onOpenSync = { tab = 1 },
+    // Recreate both the grid and the pager when the scope changes. A Flow collector
+    // must never replay the previous folder's last frame after locking.
+    key(folder?.id) {
+        val content = if (tab == 0) {
+            val rows = remember { gallery.content(folder?.id) }
+            rows.collectAsStateWithLifecycle(initialValue = GalleryContent()).value
+        } else GalleryContent()
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith fadeOut(tween(120))
+                },
+                label = "tab",
+            ) { page ->
+                when (page) {
+                    0 -> GalleryScreen(
+                        gallery,
+                        settings,
+                        content,
+                        folder,
+                        onFolder = ::showFolder,
+                        onOpen = {
+                            lastViewerIndex = it
+                            viewerIndex = it
+                        },
+                        onOpenSync = { navigate(1) },
+                    )
+                    1 -> SyncScreen(settings)
+                    else -> SettingsScreen(settings)
+                }
+            }
+
+            AnimatedVisibility(
+                visible = viewerIndex == null,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                FloatingNav(
+                    selected = tab,
+                    onSelect = ::navigate,
+                    syncing = syncState.running && syncState.transfer != null,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 14.dp),
                 )
-                1 -> SyncScreen(settings)
-                else -> SettingsScreen(settings)
+            }
+
+            AnimatedVisibility(
+                visible = viewerIndex != null,
+                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.97f),
+            ) {
+                ViewerScreen(gallery, content, startIndex = lastViewerIndex, onClose = { viewerIndex = null })
             }
         }
-
-        AnimatedVisibility(
-            visible = viewerIndex == null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            FloatingNav(
-                selected = tab,
-                onSelect = { tab = it },
-                syncing = syncState.running && syncState.transfer != null,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 14.dp),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = viewerIndex != null,
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.97f),
-        ) {
-            ViewerScreen(gallery, startIndex = lastViewerIndex, onClose = { viewerIndex = null })
-        }
-        PhotoDeletionHost(gallery)
     }
+    PhotoDeletionHost(gallery)
 }
 
 /** A floating pill navigation bar; the active destination expands into a solid label. */

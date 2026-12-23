@@ -310,7 +310,7 @@ fun SettingsScreen(settings: AppSettings) {
     if (confirmDisconnect) {
         HeroDialog(
             title = "Disconnect this phone?",
-            message = "Grams forgets the bot token and stops syncing on this phone. Nothing is deleted from Telegram or from your gallery.",
+            message = "Grams forgets the bot token, folders and folder locks on this phone. Photos remain in Telegram and your phone gallery. If you reconnect, they will appear in Library.",
             confirmText = "Disconnect",
             icon = GramsIcons.LogOut,
             onDismiss = { confirmDisconnect = false },

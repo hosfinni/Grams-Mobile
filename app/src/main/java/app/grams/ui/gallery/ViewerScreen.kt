@@ -82,8 +82,7 @@ import kotlinx.coroutines.CancellationException
 import java.io.File
 
 @Composable
-fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
-    val content by vm.content.collectAsStateWithLifecycle()
+fun ViewerScreen(vm: GalleryViewModel, content: GalleryContent, startIndex: Int, onClose: () -> Unit) {
     val deleting by vm.deleting.collectAsStateWithLifecycle()
     val rows = content.rows
     val toast = LocalToast.current

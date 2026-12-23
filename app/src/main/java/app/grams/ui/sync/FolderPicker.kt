@@ -29,14 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.grams.media.LocalThumb
 import app.grams.media.MediaFolder
-import app.grams.ui.LocalContainer
 import app.grams.ui.common.Format
 import app.grams.ui.components.ButtonVariant
 import app.grams.ui.components.HeroButton
@@ -46,7 +43,6 @@ import app.grams.ui.components.heroSurface
 import app.grams.ui.theme.Grams
 import app.grams.ui.theme.GramsIcons
 import app.grams.ui.theme.GramsShapes
-import coil3.compose.AsyncImage
 
 @Composable
 fun FolderPicker(
@@ -103,7 +99,6 @@ fun FolderPicker(
 @Composable
 private fun FolderRow(folder: MediaFolder, checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     val c = Grams.colors
-    val loader = LocalContainer.current.imageLoader
     val box by animateColorAsState(if (checked) c.accent else c.surface, label = "check")
     Row(
         Modifier
@@ -112,13 +107,8 @@ private fun FolderRow(folder: MediaFolder, checked: Boolean, enabled: Boolean, o
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = LocalThumb(folder.coverUri, folder.coverId, 160),
-            contentDescription = null,
-            imageLoader = loader,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceAlt),
-        )
+        // MediaStore's most recent photo could belong to a locked Grams folder.
+        Icon(GramsIcons.Folder, null, tint = c.muted, modifier = Modifier.size(32.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(folder.name, style = Grams.type.bodyStrong, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
