@@ -17,6 +17,8 @@ import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +40,8 @@ class PreviewCache(context: Context, private val api: TelegramApi) {
     private val locks = Array(64) { Mutex() }
     private fun lockFor(key: String) = locks[key.hashCode() and (locks.size - 1)]
     private val network = Semaphore(6)
+    private val generated = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val newPreviews = generated.asSharedFlow()
 
     fun fileFor(uniqueId: String): File = File(dir, "${uniqueId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }}.jpg")
 
@@ -89,7 +93,7 @@ class PreviewCache(context: Context, private val api: TelegramApi) {
                 val temp = File.createTempFile("preview-", ".tmp", dir)
                 try {
                     write(temp)
-                    temp.renameTo(target)
+                    if (temp.renameTo(target) && uniqueId == null) generated.tryEmit(id)
                 } finally {
                     temp.delete()
                 }

@@ -1,13 +1,8 @@
 package app.grams.ui
 
 import android.view.WindowManager
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
-import androidx.lifecycle.compose.LifecycleStartEffect
-import app.grams.data.db.PhotoFolder
-import app.grams.ui.gallery.GalleryContent
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -38,7 +33,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,15 +49,19 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.grams.AppContainer
+import app.grams.data.db.PhotoFolder
 import app.grams.data.settings.AppSettings
 import app.grams.sync.SyncTrigger
 import app.grams.ui.components.pressScale
-import app.grams.ui.gallery.PhotoDeletionHost
+import app.grams.ui.gallery.GalleryContent
+import app.grams.ui.gallery.GalleryFilter
 import app.grams.ui.gallery.GalleryScreen
 import app.grams.ui.gallery.GalleryViewModel
+import app.grams.ui.gallery.PhotoDeletionHost
 import app.grams.ui.gallery.ViewerScreen
 import app.grams.ui.settings.SettingsScreen
 import app.grams.ui.sync.SyncScreen
@@ -94,7 +95,7 @@ fun MainShell(settings: AppSettings, initialTab: Int = 0) {
     var folder by remember { mutableStateOf<PhotoFolder?>(null) }
     fun showFolder(next: PhotoFolder?) {
         viewerIndex = null
-        gallery.setFilter(app.grams.ui.gallery.GalleryFilter.ALL)
+        gallery.setFilter(GalleryFilter.ALL)
         gallery.dismissDeletion()
         folder = next
     }

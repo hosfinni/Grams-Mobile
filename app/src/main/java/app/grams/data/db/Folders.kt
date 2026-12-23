@@ -34,6 +34,9 @@ interface FolderDao {
     @Query("SELECT * FROM photo_folders ORDER BY name COLLATE NOCASE")
     fun observe(): Flow<List<PhotoFolder>>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM photo_folders WHERE locked = 1)")
+    suspend fun hasLockedFolders(): Boolean
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun create(folder: PhotoFolder): Long
 
@@ -46,7 +49,20 @@ interface FolderDao {
     @Query("SELECT * FROM folder_items WHERE rowKey IN (:keys)")
     suspend fun memberships(keys: List<String>): List<FolderItem>
 
-    @Query("DELETE FROM photo_folders WHERE id = :id AND NOT EXISTS (SELECT 1 FROM folder_items WHERE folderId = :id)")
+    // Tombstones and stale content identities do not make an otherwise empty folder
+    // undeletable. This action is only available from inside the open folder.
+    @Query("""
+        DELETE FROM photo_folders WHERE id = :id
+        AND NOT EXISTS (
+            SELECT 1 FROM cloud_items c JOIN folder_items f ON f.rowKey = 'c' || c.id
+            WHERE c.deletedAt IS NULL AND f.folderId = :id
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM local_media l JOIN folder_items f
+              ON f.rowKey = COALESCE('c' || l.sha256, 'c' || l.replacesCloudId, 'l' || l.mediaId)
+            WHERE l.state IN ('PENDING','UPLOADING','FAILED') AND f.folderId = :id
+        )
+    """)
     suspend fun deleteEmpty(id: Long): Int
 
     // A selection may have finished uploading while the destination picker was open.

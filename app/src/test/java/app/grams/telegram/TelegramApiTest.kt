@@ -30,6 +30,12 @@ class TelegramApiTest {
     }
 
     @Test
+    fun `network error text does not expose the request URL or token`() {
+        val error = TelegramNetworkException(java.io.IOException("https://example.org/bot123:secret/getMe"))
+        assertTrue("secret" !in error.message.orEmpty())
+    }
+
+    @Test
     fun `getMe parses the bot`() = runTest {
         server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"id":42,"is_bot":true,"first_name":"Grams","username":"grams_bot","extra":1}}"""))
         val me = api.getMe()

@@ -1,19 +1,20 @@
 package app.grams.ui.gallery
 
 import android.net.Uri
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.grams.AppContainer
-import app.grams.data.db.PhotoFolder
 import app.grams.data.db.GalleryRow
 import app.grams.data.db.GalleryStatus
 import app.grams.data.db.LocalState
+import app.grams.data.db.PhotoFolder
 import app.grams.data.settings.ReverseMode
 import app.grams.sync.SyncState
 import app.grams.sync.SyncTrigger
 import app.grams.ui.common.Format
+import java.util.Calendar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,8 @@ data class GalleryContent(
     val rows: List<GalleryRow> = emptyList(),
     val entries: List<GalleryEntry> = emptyList(),
     val totalUnfiltered: Int = 0,
+    val videos: Int = 0,
+    val bytes: Long = 0,
     val loaded: Boolean = false,
 )
 
@@ -106,7 +109,7 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
     ) { everything, filter, showRemote ->
         // With reverse sync off, items that only exist in the cloud (from other phones) stay hidden.
         val all = if (showRemote || folderId != null) everything else everything.filter { it.status != GalleryStatus.CLOUD || it.wasOnDevice }
-        val rows = all.filter { row ->
+        val rows = if (filter == GalleryFilter.ALL) all else all.filter { row ->
             when (filter) {
                 GalleryFilter.ALL -> true
                 GalleryFilter.DEVICE -> row.isOnDevice
@@ -114,10 +117,12 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
                 GalleryFilter.VIDEOS -> row.isVideo
             }
         }
-        GalleryContent(rows = rows, entries = sectioned(rows), totalUnfiltered = all.size, loaded = true)
+        GalleryContent(
+            rows = rows, entries = sectioned(rows), totalUnfiltered = all.size,
+            videos = all.count { it.isVideo }, bytes = all.sumOf { it.size }, loaded = true,
+        )
     }
         .flowOn(Dispatchers.Default)
-
 
     fun checkLocalCopy(row: GalleryRow) {
         if (row.cloudId != null) viewModelScope.launch { container.engine.checkLocalCopy(row) }
@@ -240,11 +245,13 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
     private fun sectioned(rows: List<GalleryRow>): List<GalleryEntry> {
         if (rows.isEmpty()) return emptyList()
         val out = ArrayList<GalleryEntry>(rows.size + 24)
+        val calendar = Calendar.getInstance()
         var currentKey = Int.MIN_VALUE
         var headerIndex = -1
         var count = 0
         rows.forEachIndexed { index, row ->
-            val key = Format.monthKey(row.takenAt)
+            calendar.timeInMillis = row.takenAt
+            val key = calendar.get(Calendar.YEAR) * 12 + calendar.get(Calendar.MONTH)
             if (key != currentKey) {
                 if (headerIndex >= 0) {
                     val h = out[headerIndex] as GalleryEntry.Header

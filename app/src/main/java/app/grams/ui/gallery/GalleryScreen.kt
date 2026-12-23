@@ -41,6 +41,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,10 +110,13 @@ fun GalleryScreen(
     val gridState = rememberLazyGridState()
     val collapsed by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
     val selecting = selection.isNotEmpty()
+    val selectedRows = remember(content.rows, selection) {
+        if (selection.isEmpty()) emptyList() else content.rows.filter { it.rowKey in selection }
+    }
 
     BackHandler(enabled = !selecting && folder != null) { onFolder(null) }
     if (showFolders) {
-        FolderDialog(vm, folder, content.rows.filter { it.rowKey in selection }, onFolder) { showFolders = false }
+        FolderDialog(vm, folder, selectedRows, onFolder) { showFolders = false }
     }
     BackHandler(enabled = selecting) { vm.clearSelection() }
 
@@ -144,7 +148,7 @@ fun GalleryScreen(
                 item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
                     GalleryHero(
                         folder = folder,
-                        count = content.totalUnfiltered,
+                        content = content,
                         onFolders = { if (folder == null) showFolders = true else onFolder(null) },
                         onManage = { showFolders = true },
                         queue = queue,
@@ -204,7 +208,6 @@ fun GalleryScreen(
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            val selectedRows = content.rows.filter { it.rowKey in selection }
             SelectionBar(
                 count = selection.size,
                 canDownload = selectedRows.any { it.status == GalleryStatus.CLOUD },
@@ -242,7 +245,7 @@ internal fun syncHeadline(sync: SyncState, queue: QueueCounts): Pair<String, Boo
 @Composable
 private fun GalleryHero(
     folder: PhotoFolder?,
-    count: Int,
+    content: GalleryContent,
     onFolders: () -> Unit,
     onManage: () -> Unit,
     queue: QueueCounts,
@@ -289,7 +292,16 @@ private fun GalleryHero(
                     variant = ButtonVariant.Flat, size = ButtonSize.Sm,
                     icon = if (folder == null) GramsIcons.Folder else GramsIcons.Back,
                 )
-                Text(Format.plural(count, "item"), style = Grams.type.small, color = c.muted)
+                Text(
+                    buildString {
+                        append(Format.plural(content.totalUnfiltered - content.videos, "photo"))
+                        append(" · ")
+                        append(Format.plural(content.videos, "video"))
+                        if (content.bytes > 0) append(" · ${Format.bytes(content.bytes)}")
+                    },
+                    modifier = Modifier.weight(1f).background(c.background.copy(alpha = 0.7f), GramsShapes.small),
+                    style = Grams.type.small, color = c.muted,
+                )
                 if (folder != null) HeroIconButton(GramsIcons.More, "Manage folders", onManage)
             }
             Spacer(Modifier.height(22.dp))
@@ -332,9 +344,15 @@ private fun GalleryTile(
     val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "selectScale")
     var localFailed by remember(row.rowKey, row.localUri) { mutableStateOf(false) }
     var cloudFailed by remember(row.thumbFileId, row.thumbUniqueId) { mutableStateOf(false) }
-    val model: Any? = remember(row, localFailed, cloudFailed) {
+    var fallbackFailed by remember(row.rowKey, row.localUri) { mutableStateOf(false) }
+    if (fallbackFailed) {
+        LaunchedEffect(row.cloudId) {
+            container.previews.newPreviews.collect { if (it == row.cloudId) fallbackFailed = false }
+        }
+    }
+    val model: Any? = remember(row, localFailed, cloudFailed, fallbackFailed) {
         thumbnailModel(row, localFailed)?.takeUnless { cloudFailed && it is CloudThumb }
-            ?: row.cloudId?.let { container.previews.fallback(it) }
+            ?: row.cloudId?.takeUnless { fallbackFailed }?.let { container.previews.fallback(it) }
     }
 
     Box(
@@ -366,6 +384,8 @@ private fun GalleryTile(
                             onLocalError()
                         } else if (model is CloudThumb) {
                             cloudFailed = true
+                        } else if (model is java.io.File) {
+                            fallbackFailed = true
                         }
                     },
                 )

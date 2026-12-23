@@ -100,6 +100,7 @@ class AppContainer(private val app: Application) {
         settings.disconnect()
         index.forget()
         withContext(Dispatchers.IO) { db.clearAllTables() }
+        imageLoader.memoryCache?.clear()
         previews.clear()
         originals.clear()
     }

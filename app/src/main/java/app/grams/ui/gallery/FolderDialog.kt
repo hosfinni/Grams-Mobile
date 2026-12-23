@@ -166,7 +166,7 @@ private const val AUTHENTICATORS =
     BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
 /** Only a successful system callback grants entry. Dismissing the dialog cancels the prompt. */
-private suspend fun authenticate(context: Context): String? {
+internal suspend fun authenticate(context: Context, title: String = "Unlock Grams folder"): String? {
     val manager = context.getSystemService(BiometricManager::class.java)
     if (manager?.canAuthenticate(AUTHENTICATORS) != BiometricManager.BIOMETRIC_SUCCESS) {
         return "Set up a secure screen lock in Android settings first."
@@ -175,7 +175,7 @@ private suspend fun authenticate(context: Context): String? {
         val cancel = CancellationSignal()
         continuation.invokeOnCancellation { cancel.cancel() }
         BiometricPrompt.Builder(context)
-            .setTitle("Unlock Grams folder")
+            .setTitle(title)
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
             .authenticate(cancel, context.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {

@@ -31,9 +31,6 @@ data class MediaFolder(
     val relativePath: String,
     val name: String,
     val count: Int,
-    val coverUri: Uri,
-    val coverId: Long,
-    val latest: Long,
 )
 
 /**
@@ -84,36 +81,23 @@ class MediaScanner(private val context: Context) {
     }
 
     suspend fun folders(): List<MediaFolder> = withContext(Dispatchers.IO) {
-        data class Acc(var count: Int, var name: String, var coverId: Long, var coverUri: Uri, var latest: Long)
+        data class Acc(var count: Int, val name: String)
         val byPath = LinkedHashMap<String, Acc>()
         resolver.query(
             files,
-            arrayOf(
-                FileColumns._ID,
-                FileColumns.RELATIVE_PATH,
-                FileColumns.BUCKET_DISPLAY_NAME,
-                FileColumns.MEDIA_TYPE,
-                FileColumns.DATE_MODIFIED,
-            ),
+            arrayOf(FileColumns.RELATIVE_PATH, FileColumns.BUCKET_DISPLAY_NAME),
             "${FileColumns.MEDIA_TYPE} IN (?, ?)",
             arrayOf(FileColumns.MEDIA_TYPE_IMAGE.toString(), FileColumns.MEDIA_TYPE_VIDEO.toString()),
-            "${FileColumns.DATE_MODIFIED} DESC",
+            null,
         )?.use { c ->
             while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val path = c.getString(1) ?: continue
-                val name = c.getString(2) ?: path.trimEnd('/').substringAfterLast('/')
-                val isVideo = c.getInt(3) == FileColumns.MEDIA_TYPE_VIDEO
-                val modified = c.getLong(4) * 1000
-                val acc = byPath[path]
-                if (acc == null) {
-                    byPath[path] = Acc(1, name, id, contentUri(id, isVideo), modified)
-                } else {
-                    acc.count++
-                }
+                val path = c.getString(0) ?: continue
+                byPath.getOrPut(path) {
+                    Acc(0, c.getString(1) ?: path.trimEnd('/').substringAfterLast('/'))
+                }.count++
             }
         }
-        byPath.map { (path, a) -> MediaFolder(path, a.name, a.count, a.coverUri, a.coverId, a.latest) }
+        byPath.map { (path, a) -> MediaFolder(path, a.name, a.count) }
             .sortedWith(compareByDescending<MediaFolder> { it.relativePath.startsWith("DCIM/") }.thenByDescending { it.count })
     }
 

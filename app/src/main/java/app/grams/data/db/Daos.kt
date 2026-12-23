@@ -79,6 +79,22 @@ interface LocalMediaDao {
     @Query("SELECT * FROM local_media WHERE state = 'DOWNLOADING'")
     suspend fun interruptedDownloads(): List<LocalMediaEntity>
 
+    // Keep the folder on a pending file if a filter change removes it from the
+    // upload queue, or an edit invalidates a hash before its upload completes.
+    @Query("""
+        INSERT OR REPLACE INTO folder_items(rowKey, folderId)
+        SELECT 'l' || l.mediaId, f.folderId FROM local_media l JOIN folder_items f
+          ON f.rowKey = COALESCE('c' || l.sha256, 'c' || l.replacesCloudId)
+        WHERE l.mediaId IN (:ids) AND l.state != 'SYNCED'
+    """)
+    suspend fun preservePendingFolders(ids: List<Long>)
+
+    @Transaction
+    suspend fun dropFromQueue(ids: List<Long>) {
+        preservePendingFolders(ids)
+        deleteRows(ids)
+    }
+
     @Query("DELETE FROM local_media WHERE mediaId IN (:ids)")
     suspend fun deleteRows(ids: List<Long>)
 
@@ -135,6 +151,7 @@ interface CloudDao {
             c.downloadRequested AS downloadRequested,
             (c.localMediaId IS NOT NULL OR c.skipAutoDownload) AS wasOnDevice
         FROM cloud_items c LEFT JOIN local_media l ON l.mediaId = c.localMediaId
+          AND l.state = 'SYNCED' AND l.cloudId = c.id
         LEFT JOIN folder_items f ON f.rowKey = 'c' || c.id
         WHERE c.deletedAt IS NULL AND f.folderId IS :folderId
         UNION ALL

@@ -98,6 +98,28 @@ sleep 5
 # Demo marks the highest MediaStore id as local-only; scan completion order can vary.
 PHOTO=$(adb shell content query --uri content://media/external/images/media --projection _id:_display_name | python3 -c 'import re,sys; rows=re.findall(r"_id=(\d+), _display_name=([^\r\n]+)",sys.stdin.read()); print(max(rows,key=lambda row:int(row[0]))[1])')
 [ -n "$PHOTO" ] || exit 1
+
+# Exercise the actual Room-backed picker, selection and library isolation on both API levels.
+ui_check() { python3 .github/scripts/ui.py "$@" || exit 1; }
+ui_check longpress "$PHOTO"
+ui_check tap "Move to folder"
+ui_check tap "New folder"
+ui_check field Trips
+# A hardware keyboard is attached on some runners. Only dismiss the IME when visible.
+if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+  adb shell input keyevent KEYCODE_BACK
+fi
+ui_check tap "Create"
+ui_check contains "Folders"
+ui_check absent "$PHOTO"
+ui_check tap "Folders"
+ui_check tap "Trips"
+ui_check longpress "$PHOTO"
+ui_check tap "Move to folder"
+ui_check tap "Library"
+ui_check contains "This folder is empty"
+adb shell input keyevent KEYCODE_BACK
+ui_check contains "Folders"
 python3 .github/scripts/ui.py tap "$PHOTO" || exit 1
 python3 .github/scripts/ui.py tap "Delete photo" || exit 1
 python3 .github/scripts/ui.py tap "Delete" || exit 1

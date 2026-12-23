@@ -6,7 +6,8 @@ sealed class TelegramException(message: String, cause: Throwable? = null) : Exce
 
 /** The request never got a usable answer: offline, DNS, TLS, timeouts, 5xx after retries. */
 class TelegramNetworkException(cause: Throwable) :
-    TelegramException(cause.message ?: "Network error", cause)
+    // Transport messages may include a request URL containing the bot token.
+    TelegramException("Couldn’t reach Telegram", cause)
 
 /** Telegram answered with ok=false. */
 class TelegramApiException(

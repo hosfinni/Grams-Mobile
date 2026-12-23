@@ -258,10 +258,14 @@ class SyncEngine(
                 }
             }
             if (upserts.isNotEmpty()) {
-                db.local().upsertAll(upserts)
-                log.info(if (upserts.size == 1) "New: ${upserts[0].displayName}" else "Found ${upserts.size} new items")
+                db.withTransaction {
+                    upserts.filter { existing[it.mediaId]?.sha256 != null && it.replacesCloudId == null }
+                        .map { it.mediaId }.chunked(500).forEach { db.local().preservePendingFolders(it) }
+                    db.local().upsertAll(upserts)
+                }
+                log.info("Found ${upserts.size} new item(s)")
             }
-            drops.chunked(500).forEach { db.local().deleteIds(it) }
+            drops.chunked(500).forEach { db.local().dropFromQueue(it) }
         }
         val newGeneration = max(since, rows.maxOfOrNull { it.generation } ?: since)
         settings.edit {
@@ -274,7 +278,7 @@ class SyncEngine(
         if ((since == 0L || checkDeletions) && MediaAccess.state(context).hasFullAccess) reconcileMissing()
         if (since == 0L) {
             val dropped = db.local().queued().filterNot { filter.accepts(it.mimeType, it.relativePath, it.dateTaken) }
-            dropped.chunked(500).forEach { batch -> db.local().deleteIds(batch.map { it.mediaId }) }
+            dropped.chunked(500).forEach { batch -> db.local().dropFromQueue(batch.map { it.mediaId }) }
             settings.set(Keys.LAST_FULL_SCAN, System.currentTimeMillis())
         }
     }
@@ -452,7 +456,7 @@ class SyncEngine(
             }
 
             val parts = db.parts().forSha(sha).filter { it.count == count }.sortedBy { it.idx }
-            check(parts.size == count) { "Missing parts for ${item.displayName}" }
+            check(parts.size == count) { "Missing upload parts" }
             val first = parts.first()
             if (thumbnail != null) {
                 previews.rememberUpload(sha, first.thumbUniqueId.takeIf { first.thumbFileId != null }, thumbnail)
@@ -483,7 +487,7 @@ class SyncEngine(
             }
             retireReplaced(item, sha, chatId)
             index.markDirty()
-            log.info("Uploaded ${item.displayName} · ${item.size.formatBytes()}")
+            log.info("Uploaded a file · ${item.size.formatBytes()}")
             return UploadResult.UPLOADED
         } catch (e: CancellationException) {
             db.local().setState(item.mediaId, LocalState.PENDING)
@@ -500,12 +504,12 @@ class SyncEngine(
             return UploadResult.FAILED
         } catch (e: SecurityException) {
             db.local().markFailed(item.mediaId, "No permission to read this file")
-            log.error("No permission to read ${item.displayName}")
+            log.error("No permission to read this file")
             return UploadResult.FAILED
         } catch (e: TelegramApiException) {
             if (e.isPermanentForItem) {
                 db.local().markFailed(item.mediaId, e.description)
-                log.error("Couldn't upload ${item.displayName}: ${e.description}")
+                log.error("Couldn't upload file: ${e.description}")
                 return UploadResult.FAILED
             }
             db.local().setState(item.mediaId, LocalState.PENDING)
@@ -539,7 +543,7 @@ class SyncEngine(
                 // Old messages may be past Telegram's deletion window; the index tombstone is what matters.
             }
         }
-        log.info("Replaced the earlier version of ${item.displayName}")
+        log.info("Replaced an earlier version")
     }
 
     private fun caption(item: LocalMediaEntity, s: AppSettings, idx: Int, count: Int): String = buildString {
@@ -593,7 +597,7 @@ class SyncEngine(
             } catch (e: TelegramApiException) {
                 if (e.isSetupBroken || e.isFloodWait || e.code >= 500) throw e
                 skip += item.id
-                log.error("Couldn't download ${item.name}: ${e.description}")
+                log.error("Couldn't download file: ${e.description}")
             } catch (e: IntegrityException) {
                 skip += item.id
                 log.error(e.message ?: "Checksum mismatch")
@@ -661,14 +665,14 @@ class SyncEngine(
             }
             val hex = digest.digest().toHex()
             if (item.id.length == 64 && hex != item.id) {
-                throw IntegrityException("${item.name} arrived corrupted; it will be retried")
+                throw IntegrityException("Download integrity check failed. Will retry.")
             }
             writer.publish(pending.uri, item.takenAt)
             db.withTransaction {
                 db.local().markSynced(pending.id, item.id, item.id)
                 db.cloud().setLocal(item.id, pending.id)
             }
-            log.info("Saved ${item.name} to Pictures/Grams")
+            log.info("Saved a file to Pictures/Grams")
         } catch (e: Throwable) {
             writer.delete(pending.uri)
             db.local().deleteIds(listOf(pending.id))
@@ -755,7 +759,7 @@ class SyncEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures += "${item.name}: ${e.message ?: "Couldn't delete from Telegram"}"
+                failures += "File deletion failed: ${e.message ?: "Couldn't delete from Telegram"}"
             }
         }
         if (removedCloud > 0) {

@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,15 +68,18 @@ import app.grams.ui.components.StatusChip
 import app.grams.ui.components.SwitchRow
 import app.grams.ui.components.ValueText
 import app.grams.ui.components.heroSurface
+import app.grams.ui.gallery.authenticate
 import app.grams.ui.halftone.HalftoneField
 import app.grams.ui.halftone.halftone
 import app.grams.ui.theme.Grams
 import app.grams.ui.theme.GramsIcons
 import app.grams.ui.theme.GramsShapes
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(settings: AppSettings) {
     val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
     val vm: SettingsViewModel = viewModel { SettingsViewModel(container) }
     val stats by vm.stats.collectAsStateWithLifecycle()
     val cache by vm.cache.collectAsStateWithLifecycle()
@@ -316,7 +320,15 @@ fun SettingsScreen(settings: AppSettings) {
             onDismiss = { confirmDisconnect = false },
             onConfirm = {
                 confirmDisconnect = false
-                vm.disconnect { toast.show("Disconnected", GramsIcons.LogOut) }
+                scope.launch {
+                    if (container.db.folders().hasLockedFolders()) {
+                        authenticate(context, "Disconnect and forget folder locks")?.let {
+                            toast.show(it, GramsIcons.Alert)
+                            return@launch
+                        }
+                    }
+                    vm.disconnect { toast.show("Disconnected", GramsIcons.LogOut) }
+                }
             },
         )
     }

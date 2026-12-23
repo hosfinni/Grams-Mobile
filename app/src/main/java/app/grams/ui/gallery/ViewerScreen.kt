@@ -284,6 +284,7 @@ private fun CloudPreview(row: GalleryRow, active: Boolean, zoomModifier: Modifie
     var progress by remember(row.rowKey) { mutableFloatStateOf(0f) }
     var error by remember(row.rowKey) { mutableStateOf<String?>(null) }
     var previewFailed by remember(row.rowKey) { mutableStateOf(false) }
+    var fallbackFailed by remember(row.rowKey) { mutableStateOf(false) }
     var attempt by remember(row.rowKey) { mutableIntStateOf(0) }
 
     LaunchedEffect(row.cloudId, active, attempt) {
@@ -317,6 +318,15 @@ private fun CloudPreview(row: GalleryRow, active: Boolean, zoomModifier: Modifie
                     imageLoader = container.imageLoader,
                     contentScale = ContentScale.Fit,
                     onError = { previewFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (!loaded && !fallbackFailed && row.cloudId != null) {
+                AsyncImage(
+                    model = remember(row.cloudId) { container.previews.fallback(row.cloudId) },
+                    contentDescription = row.name,
+                    imageLoader = container.imageLoader,
+                    contentScale = ContentScale.Fit,
+                    onError = { fallbackFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (!loaded) {
