@@ -101,7 +101,11 @@ fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
     }
 
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, rows.lastIndex)) { rows.size }
-    val current = rows.getOrNull(pager.currentPage) ?: rows.last()
+    val selected = rows.getOrNull(pager.currentPage) ?: rows.last()
+    var failed by remember { mutableStateOf(emptySet<Pair<String, String?>>()) }
+    fun display(row: GalleryRow) =
+        if ((row.rowKey to row.localUri) in failed) row.asCloudOnly() else row
+    val current = display(selected)
     var zoomed by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -114,7 +118,13 @@ fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
         ) { page ->
             val row = rows.getOrNull(page) ?: return@HorizontalPager
             ViewerPage(
-                row = row,
+                row = display(row),
+                onLocalError = {
+                    if (row.isInCloud) {
+                        failed = failed + (row.rowKey to row.localUri)
+                        vm.checkLocalCopy(row)
+                    }
+                },
                 active = page == pager.settledPage && !deleting,
                 onTap = { chrome = !chrome },
                 onZoomChange = { if (page == pager.currentPage) zoomed = it },
@@ -166,8 +176,10 @@ fun ViewerScreen(vm: GalleryViewModel, startIndex: Int, onClose: () -> Unit) {
 
 }
 
+internal fun GalleryRow.asCloudOnly() = copy(localUri = null, mediaId = null, status = GalleryStatus.CLOUD)
+
 @Composable
-private fun ViewerPage(row: GalleryRow, active: Boolean, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit) {
+private fun ViewerPage(row: GalleryRow, onLocalError: () -> Unit, active: Boolean, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit) {
     val c = Grams.colors
     val container = LocalContainer.current
     val context = LocalContext.current
@@ -222,16 +234,18 @@ private fun ViewerPage(row: GalleryRow, active: Boolean, onTap: () -> Unit, onZo
             Box(zoomModifier) {
                 AsyncImage(
                     model = LocalThumb(Uri.parse(local), row.mediaId),
+                    onError = { if (row.isVideo) onLocalError() },
                     contentDescription = null,
                     imageLoader = container.imageLoader,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (!row.isVideo) {
+                if (!row.isVideo && active) {
                     AsyncImage(
                         model = remember(local) {
                             ImageRequest.Builder(context).data(Uri.parse(local)).size(2880).crossfade(true).build()
                         },
+                        onError = { onLocalError() },
                         contentDescription = row.name,
                         imageLoader = container.imageLoader,
                         contentScale = ContentScale.Fit,
@@ -281,7 +295,11 @@ private fun CloudPreview(row: GalleryRow, active: Boolean, zoomModifier: Modifie
             if (attempt > 0) container.originals.remove(id)
             val item = container.db.cloud().get(id) ?: kotlin.error("This photo is no longer available")
             check(item.deletedAt == null) { "This photo was deleted" }
-            original = container.originals.get(item) { progress = it }
+            val file = container.originals.get(item) { progress = it }
+            original = file
+            if (item.thumbFileId == null || item.thumbUniqueId == null || previewFailed) {
+                container.previews.rememberOriginal(id, file)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

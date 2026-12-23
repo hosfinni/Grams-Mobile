@@ -103,6 +103,10 @@ class GalleryViewModel(private val container: AppContainer) : ViewModel() {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GalleryContent())
 
+    fun checkLocalCopy(row: GalleryRow) {
+        if (row.cloudId != null) viewModelScope.launch { container.engine.checkLocalCopy(row) }
+    }
+
     fun setFilter(filter: GalleryFilter) {
         _filter.value = filter
         clearSelection()

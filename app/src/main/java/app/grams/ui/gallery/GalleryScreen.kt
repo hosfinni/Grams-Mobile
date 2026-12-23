@@ -170,6 +170,7 @@ fun GalleryScreen(
                             onClick = {
                                 if (selecting) vm.toggleSelection(entry.row.rowKey) else onOpen(entry.index)
                             },
+                            onLocalError = { vm.checkLocalCopy(entry.row) },
                             onLongClick = { vm.toggleSelection(entry.row.rowKey) },
                         )
                     }
@@ -309,13 +310,19 @@ private fun GalleryTile(
     selecting: Boolean,
     progress: Float?,
     onClick: () -> Unit,
+    onLocalError: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val c = Grams.colors
-    val loader = LocalContainer.current.imageLoader
+    val container = LocalContainer.current
+    val loader = container.imageLoader
     val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "selectScale")
-    var localFailed by remember(row.rowKey) { mutableStateOf(false) }
-    val model: Any? = remember(row.rowKey, row.localUri, localFailed) { thumbnailModel(row, localFailed) }
+    var localFailed by remember(row.rowKey, row.localUri) { mutableStateOf(false) }
+    var cloudFailed by remember(row.thumbFileId, row.thumbUniqueId) { mutableStateOf(false) }
+    val model: Any? = remember(row, localFailed, cloudFailed) {
+        thumbnailModel(row, localFailed)?.takeUnless { cloudFailed && it is CloudThumb }
+            ?: row.cloudId?.let { container.previews.fallback(it) }
+    }
 
     Box(
         Modifier
@@ -340,7 +347,14 @@ private fun GalleryTile(
                     imageLoader = loader,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    onError = { if (row.localUri != null && row.thumbFileId != null) localFailed = true },
+                    onError = {
+                        if (model is LocalThumb && row.isInCloud) {
+                            localFailed = true
+                            onLocalError()
+                        } else if (model is CloudThumb) {
+                            cloudFailed = true
+                        }
+                    },
                 )
             } else {
                 Box(

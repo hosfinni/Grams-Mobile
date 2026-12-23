@@ -65,6 +65,27 @@ class TelegramApiTest {
     }
 
     @Test
+    fun `vanished multipart source is not retried as a connection problem`() = runTest {
+        var opens = 0
+        val source = object : UploadSource {
+            override val fileName = "photo.jpg"
+            override val mimeType = "image/jpeg"
+            override val length = 3L
+            override fun open(): java.io.InputStream {
+                opens++
+                throw java.io.IOException(java.io.FileNotFoundException("No item at content://media/1733"))
+            }
+        }
+        try {
+            api.sendDocument(-100, source, "photo", null, true)
+            fail("Expected the source exception")
+        } catch (e: java.io.FileNotFoundException) {
+            assertTrue(e.message.orEmpty().contains("No item"))
+            assertEquals(1, opens)
+        }
+    }
+
+    @Test
     fun `errors carry migration and flood details`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(400).setBody(

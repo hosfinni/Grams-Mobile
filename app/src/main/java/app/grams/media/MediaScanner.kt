@@ -60,7 +60,7 @@ class MediaScanner(private val context: Context) {
         query(selection, args, "${FileColumns.GENERATION_MODIFIED} ASC")
     }
 
-    suspend fun allIds(): Set<Long> = withContext(Dispatchers.IO) {
+    suspend fun allIds(): Set<Long>? = withContext(Dispatchers.IO) {
         val ids = HashSet<Long>()
         resolver.query(
             files,
@@ -68,14 +68,19 @@ class MediaScanner(private val context: Context) {
             "${FileColumns.MEDIA_TYPE} IN (?, ?)",
             arrayOf(FileColumns.MEDIA_TYPE_IMAGE.toString(), FileColumns.MEDIA_TYPE_VIDEO.toString()),
             null,
-        )?.use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+        )?.use { c -> while (c.moveToNext()) ids += c.getLong(0) } ?: return@withContext null
         ids
     }
 
-    suspend fun exists(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            resolver.query(uri, arrayOf(FileColumns._ID), null, null, null)?.use { it.count > 0 } ?: false
-        }.getOrDefault(false)
+    /** A failed query or limited photo access is not evidence of deletion. */
+    suspend fun confirmedMissing(uri: Uri, video: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val access = MediaAccess.state(context)
+        if (!(if (video) access.videos else access.photos)) return@withContext false
+        try {
+            resolver.query(uri, arrayOf(FileColumns._ID), null, null, null)?.use { !it.moveToFirst() } == true
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
     suspend fun folders(): List<MediaFolder> = withContext(Dispatchers.IO) {
